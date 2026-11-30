@@ -303,7 +303,8 @@ window.GWHome = (function () {
     let folders = data.folders.map((f) => ({ ...f }));
     let widgets = widgetsEnabled ? opts.widgets.map((w) => ({ ...w })).filter((w) => !(WIDGETS[w.widget_type] || {}).retired) : [];
     // 个人连结图示（用户自己加的网址）
-    let links = ((opts && opts.links) || []).map((l) => ({ ...l }));
+    // 别人的图示只会是：分享给我的文件夹里的、或规定给我所在 Business 的（那些放在 Business 区块，不放 My Home）
+    let links = ((opts && opts.links) || []).filter((l) => l.folder_id || !l.user_id || l.user_id === data.profile.id).map((l) => ({ ...l }));
     // App 位置（只记录目前有权限的）
     let layout = new Map(data.layout.map((l) => [l.module_id, { folder_id: l.folder_id, sort_order: l.sort_order }]));
     if (uninitialized) data.modules.forEach((m, i) => layout.set(m.id, { folder_id: null, sort_order: i + 1 }));
@@ -382,7 +383,7 @@ window.GWHome = (function () {
     function rootItems() {
       const items = [];
       layout.forEach((l, id) => modules.has(id) && !l.folder_id && items.push({ kind: "app", id, slot: l.sort_order, w: 1, h: 1 }));
-      links.filter((l) => !l.folder_id).forEach((l) => items.push({ kind: "link", id: l.id, slot: l.sort_order, w: 1, h: 1 }));
+      links.filter((l) => !l.folder_id && !linkBoxes(l).length).forEach((l) => items.push({ kind: "link", id: l.id, slot: l.sort_order, w: 1, h: 1 }));
       folders.filter((f) => !boxesOf(f).length || homeCopyOf(f.id) != null).forEach((f) => items.push({ kind: "folder", id: f.id, slot: boxesOf(f).length ? homeCopyOf(f.id) : f.sort_order, w: 1, h: 1 }));
       widgets.filter((w) => !isPinned(w) && !isFloating(w)).forEach((w) => items.push({ kind: "widget", id: w.id, slot: w.sort_order, w: SIZES[w.size][0], h: SIZES[w.size][1] }));
       return items.sort((a, b) => a.slot - b.slot || a.kind.localeCompare(b.kind));
@@ -393,6 +394,11 @@ window.GWHome = (function () {
     const sharedApps = new Map(); // 分享给我的文件夹 → 里面的 App（module id）
     const folderBiz = new Map(); // 文件夹 → 分享给哪些 Business [{ group_id, company_id, role }]
     let bizTableOn = false; // 资料库有 gw_folder_business_shares（新 SQL 跑过）
+    // 规定给 Business 的图示（连结）：那个 Business 的人都会在区块里看到，不能拿掉；只有加的人能改
+    const linkBiz = new Map(); // 图示 → [{ group_id, company_id }]
+    let linkBizOn = false; // 资料库有 gw_link_business_shares
+    let bizLinks = []; // 别人规定给我所在 Business 的图示（只能打开）
+    const linkById = (id) => links.find((x) => x.id === id) || bizLinks.find((x) => x.id === id);
     const myGroups = new Set((opts && opts.memberOf) || []);
     const folderApps = (fid) => {
       const f = folders.find((x) => x.id === fid);
@@ -438,9 +444,19 @@ window.GWHome = (function () {
         ls.forEach((l) => !links.some((x) => x.id === l.id) && links.push({ ...l }));
         ly.forEach((l) => sharedApps.set(l.folder_id, [...(sharedApps.get(l.folder_id) || []), l.module_id]));
       }
+      await loadLinkBiz();
       await loadFolderLooks();
       draw();
       askTransfers();
+    }
+    async function loadLinkBiz() {
+      const lb = await sb.from("gw_link_business_shares").select("link_id, group_id, company_id");
+      linkBizOn = !lb.error;
+      if (!linkBizOn) return; // 资料库还没更新：没有这个功能
+      linkBiz.clear();
+      (lb.data || []).forEach((b) => linkBiz.set(b.link_id, [...(linkBiz.get(b.link_id) || []), b]));
+      const need = [...linkBiz.keys()].filter((id) => !links.some((l) => l.id === id));
+      bizLinks = need.length ? (await sb.from("gw_user_links").select("*").in("id", need)).data || [] : [];
     }
     // 有人要把文件夹转给我：问我接不接受（按「之后再说」下次打开首页会再问）
     async function askTransfers() {
@@ -1253,6 +1269,17 @@ window.GWHome = (function () {
         const sel = selectedCompany(gid);
         return !e.company_id || ["all", e.company_id].includes(sel) || (sel === "hq" && companiesOf(gid).some((c) => c.id === e.company_id));
       });
+    // 图示规定在哪几个 Business 区块（我看得到的那些）；规定了的就不放 My Home（像标了 Business 的文件夹）
+    const linkBoxes = (l) => (!l || !sectionsOn ? [] : (linkBiz.get(l.id) || []).map((b) => b.group_id).filter((gid) => S.groups.some((g) => g.id === gid)));
+    const boxLinks = (gid) =>
+      [...links, ...bizLinks]
+        .filter((l) => {
+          if (!linkBoxes(l).includes(gid)) return false;
+          const e = (linkBiz.get(l.id) || []).find((b) => b.group_id === gid);
+          const sel = selectedCompany(gid);
+          return !e.company_id || ["all", e.company_id].includes(sel) || (sel === "hq" && companiesOf(gid).some((c) => c.id === e.company_id));
+        })
+        .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     // 区块最上层的东西：有记录的按记录排；还没记录的 App 按默认顺序补在后面
     function boxItems(gid) {
       const mods = new Map(modsOfGroup(gid).map((m) => [m.id, m]));
@@ -1262,8 +1289,9 @@ window.GWHome = (function () {
       const have = new Set(sItems.filter((x) => x.group_id === gid && x.kind === "module").map((x) => x.module_id));
       let n = own.length ? own[own.length - 1].sort_order : 0;
       const extra = [...mods.values()].filter((m) => !have.has(m.id) && visible(m.id)).map((m) => ({ id: "new:" + m.id, virtual: true, group_id: gid, kind: "module", module_id: m.id, parent_id: null, sort_order: ++n }));
+      const sl = boxLinks(gid).map((l) => ({ id: "sl:" + l.id, virtual: true, group_id: gid, kind: "slink", link_id: l.id, parent_id: null, sort_order: ++n }));
       const sf = boxFolders(gid).map((f) => ({ id: "sf:" + f.id, virtual: true, group_id: gid, kind: "sfolder", folder_id: f.id, parent_id: null, sort_order: ++n }));
-      return [...own, ...extra, ...sf];
+      return [...own, ...extra, ...sl, ...sf];
     }
     const folderKids = (fid) => sItems.filter((x) => x.parent_id === fid && modules.has(x.module_id) && shownFor(x.group_id, x.module_id)).sort(bySort);
 
@@ -1388,6 +1416,12 @@ window.GWHome = (function () {
       if (it.kind === "sfolder") {
         const f = folders.find((x) => x.id === it.folder_id);
         return cellTile({ key: it.id, kind: "sfolder", p, btnAttr: `data-folder="${f.id}"`, iconHtml: sharedFolderIcon(f), label: f.name, title: f.name, badges: lookBadge("folder", f.id) });
+      }
+      if (it.kind === "slink") {
+        // 规定给这个 Business 的图示：大家只能打开；加的人在编辑模式可以改、删（删了大家都没有）
+        const l = linkById(it.link_id);
+        const mine = l.user_id === data.profile.id;
+        return cellTile({ key: it.id, kind: "slink", p, btnAttr: `data-open-link="${l.id}"`, iconHtml: appIcon({ code: l.name, icon: l.icon, image_url: l.image_url, color: l.color }), label: l.name, title: l.url, badges: mine ? badge(`data-del-blink="${l.id}"`, "minus", t("home.delete"), BADGE_L) + badge(`data-edit-link="${l.id}"`, "pencil", t("home.editLink"), BADGE_R) : "" });
       }
       if (it.kind === "module") {
         const m = modules.get(it.module_id);
@@ -1636,7 +1670,7 @@ window.GWHome = (function () {
     }
     // 区块里一个东西放到第 c 栏第 r 行
     function saveCell(key, it, c, r) {
-      if (it.kind === "sfolder") return Promise.resolve(); // 标了 Business 的文件夹固定在区块最后，不存位置
+      if (it.kind === "sfolder" || it.kind === "slink") return Promise.resolve(); // 标了 Business 的文件夹固定在区块最后，不存位置
       if (it.kind === "fw") return saveWidgetPos(widgets.find((w) => w.id === it.id), { box: key, x: c, y: r, w: it.w, h: it.h });
       if (key === "home") return saveSlot(it.kind, it.id, r * 100 + c);
       return placeInBox(key, it.id, r * 100 + c);
@@ -1726,7 +1760,7 @@ window.GWHome = (function () {
         const other = B.model.find((x) => x.key === hits[0]);
         const p = B.L.pos.get(hits[0]);
         if (other.kind === "folder" && ["module", "app", "link"].includes(bdrag.kind) && ownFolder(other.id)) action = { type: "folder", fid: other.id };
-        else if (other.kind !== "fw" && other.kind !== "sfolder" && w === 1 && h === 1 && p.w === 1 && p.h === 1) action = { type: "swap", key: hits[0], c: p.c, r: p.r };
+        else if (other.kind !== "fw" && other.kind !== "sfolder" && other.kind !== "slink" && w === 1 && h === 1 && p.w === 1 && p.h === 1) action = { type: "swap", key: hits[0], c: p.c, r: p.r };
       }
       return { c, r, action };
     }
@@ -3148,6 +3182,9 @@ window.GWHome = (function () {
       let chosen = link ? link.icon : "link";
       let color = link ? link.color || "" : "";
       let photo = link ? link.image_url || null : null;
+      // 规定给哪些 Business（那个 Business 的人都会在区块里看到这个图示、不能拿掉）：只能选自己所在的（Super Admin 不限）
+      const bizCur = new Set(link ? (linkBiz.get(link.id) || []).map((b) => b.group_id) : []);
+      const bizOpts = sectionsOn && linkBizOn && !(o && o.ownerId && o.ownerId !== data.profile.id) && (!link || link.user_id === data.profile.id) ? S.groups.filter((g) => isSuper || myGroups.has(g.id) || bizCur.has(g.id)) : [];
       const dlg = modal(
         link ? t("home.editLink") : t("fab.addLink"),
         `<form class="space-y-4">
@@ -3167,6 +3204,17 @@ window.GWHome = (function () {
             <label class="${btn("secondary", "sm")} cursor-pointer">${icon("upload", "size-4")} ${esc(t("home.linkPhoto"))}<input type="file" data-photo accept="image/*" class="hidden"></label>
             <button type="button" data-nophoto class="${btn("ghost", "sm")} hidden text-red-600 dark:text-red-400">${icon("image-off", "size-4")} ${esc(t("home.linkRemovePhoto"))}</button>
           </div>
+          ${
+            bizOpts.length
+              ? `<div>
+            <p class="mb-1.5 ${cls.label}">${esc(t("home.compulsoryTitle"))}</p>
+            <div class="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">${bizOpts
+              .map((g) => `<label class="flex cursor-pointer items-center gap-2.5 px-3 py-2"><input type="checkbox" data-link-biz="${g.id}" ${bizCur.has(g.id) ? "checked" : ""} class="size-4 accent-emerald-600"><span class="min-w-0 truncate text-sm font-medium">${esc(g.name)}</span></label>`)
+              .join("")}</div>
+            <p class="mt-1.5 text-xs text-slate-500">${esc(t("home.compulsoryHint"))}</p>
+          </div>`
+              : ""
+          }
           <div class="flex justify-end gap-2">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("home.cancel"))}</button>
             <button type="submit" class="${btn("primary")}">${esc(t("home.save"))}</button>
@@ -3225,6 +3273,19 @@ window.GWHome = (function () {
           if (ins.error) return ($("[data-err]", dlg.el).innerHTML = GW.alertBox(t("home.saveFailed")));
           created = ins.data;
           links.push(created);
+        }
+        // 规定给 Business：勾的加、取消勾的拿掉
+        if (bizOpts.length) {
+          const lid = (link || created).id;
+          const want = new Set($$("[data-link-biz]", dlg.el).filter((x) => x.checked).map((x) => x.dataset.linkBiz));
+          const add = [...want].filter((g) => !bizCur.has(g));
+          const drop = [...bizCur].filter((g) => !want.has(g) && bizOpts.some((x) => x.id === g));
+          let err = null;
+          if (add.length) err = (await sb.from("gw_link_business_shares").insert(add.map((g) => ({ link_id: lid, group_id: g })))).error;
+          if (!err && drop.length) err = (await sb.from("gw_link_business_shares").delete().eq("link_id", lid).in("group_id", drop)).error;
+          if (err) toast(t("home.saveFailed") + " (" + (err.message || "") + ")");
+          else linkBiz.set(lid, [...(linkBiz.get(lid) || []).filter((b) => !drop.includes(b.group_id)), ...add.map((g) => ({ link_id: lid, group_id: g, company_id: null }))]);
+          if (!(linkBiz.get(lid) || []).length) linkBiz.delete(lid);
         }
         dlg.close();
         draw();
@@ -3456,7 +3517,7 @@ window.GWHome = (function () {
         if (!wrap.contains(b) || "renameOk" in b.dataset) return;
         if (b.dataset.open) return close(), open(b.dataset.open);
         if (b.dataset.openLink) {
-          const l = links.find((x) => x.id === b.dataset.openLink);
+          const l = linkById(b.dataset.openLink);
           return l && /^https?:\/\//i.test(l.url) && window.open(l.url, "_blank", "noopener,noreferrer");
         }
         if (b.dataset.outLink) {
@@ -5723,11 +5784,17 @@ window.GWHome = (function () {
       if (d.calDay) return editing ? null : calDay(d.calDay);
       if (d.openLink) {
         if (editing || Date.now() - lastDragEnd < 300) return;
-        const l = links.find((x) => x.id === d.openLink);
+        const l = linkById(d.openLink);
         return l && /^https?:\/\//i.test(l.url) && window.open(l.url, "_blank", "noopener,noreferrer");
       }
       if (d.editLink) return linkDialog(links.find((x) => x.id === d.editLink));
       if (d.removeLink) return removeLink(d.removeLink);
+      if (d.delBlink) {
+        const l = links.find((x) => x.id === d.delBlink);
+        if (!l) return;
+        const names = (linkBiz.get(l.id) || []).map((b) => (S.groups.find((g) => g.id === b.group_id) || {}).name).filter(Boolean).join(", ");
+        return confirmDialog(t("home.deleteLinkTitle", { name: l.name }), t("home.compulsoryDeleteBody", { business: names }), t("home.delete"), t("home.cancel")).then((ok) => ok && removeLink(l.id));
+      }
       if (d.folder) return editing ? null : openFolder(d.folder);
       if (d.appMenu) return appMenu(d.appMenu);
       if (d.removeApp) return removeApp(d.removeApp);

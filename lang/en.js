@@ -135,7 +135,7 @@ window.GW_LANG["en"] = {
     "deleteLinkBody": "The link is removed from this folder for everyone it is shared with. This can’t be undone.",
     "deleteLinkTitle": "Delete “{name}”?",
     "compulsoryTitle": "Compulsory for business",
-    "compulsoryHint": "Everyone in the ticked businesses gets this icon in that business box and can’t remove it. Only you can change or delete it.",
+    "compulsoryHint": "Everyone in the ticked businesses gets this icon in that business box and can’t remove it. Only Super Admin can set this.",
     "compulsoryDeleteBody": "This icon is removed for everyone in {business}. This can’t be undone.",
     "deleteLink": "Delete link",
     "linkRemovePhoto": "Remove photo",

@@ -135,7 +135,7 @@ window.GW_LANG["zh-CN"] = {
     "deleteLinkBody": "这个连结会从文件夹里删掉，分享的人也都看不到了，不能复原。",
     "deleteLinkTitle": "删除「{name}」？",
     "compulsoryTitle": "规定给 Business",
-    "compulsoryHint": "勾选的 Business 里每个人的 Business 方块都会有这个图示，而且不能拿掉。只有你能修改或删除。",
+    "compulsoryHint": "勾选的 Business 里每个人的 Business 方块都会有这个图示，而且不能拿掉。只有 Super Admin 能设定。",
     "compulsoryDeleteBody": "{business} 里每个人都会看不到这个图示，不能复原。",
     "deleteLink": "删除连结",
     "linkRemovePhoto": "移除照片",

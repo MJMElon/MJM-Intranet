@@ -81,7 +81,8 @@ from (values
   ('20261212100000_gw_catch_up_missing_columns'),
   ('20261213100000_gw_cleanup_and_migration_log'),
   ('20261214100000_gw_table_descriptions'),
-  ('20261215100000_gw_link_business_shares')
+  ('20261215100000_gw_link_business_shares'),
+  ('20261216100000_gw_link_business_shares_super_only')
 ) as v(name)
 where not exists (select 1 from public.gw_migrations m where m.name = v.name)
 order by v.name;

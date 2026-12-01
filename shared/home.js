@@ -414,7 +414,7 @@ window.GWHome = (function () {
       const mineRes = await sb.from("gw_user_folders").select("id, is_shared, canvas").eq("user_id", me);
       let shareRes = await sb.from("gw_folder_shares").select("folder_id, sort_order, role").eq("user_id", me);
       if (shareRes.error && /role/.test(shareRes.error.message || "")) shareRes = await sb.from("gw_folder_shares").select("folder_id, sort_order").eq("user_id", me); // 还没套用 role 的资料库：当作可以改
-      if (mineRes.error || shareRes.error) return; // 资料库还没更新：没有分享功能，其他照常
+      if (mineRes.error || shareRes.error) return loadLinkBiz().then(draw); // 资料库还没更新：没有分享功能，其他照常
       (mineRes.data || []).forEach((r) => Object.assign(folders.find((f) => f.id === r.id) || {}, { is_shared: !!r.is_shared, canvas: r.canvas }));
       const shares = shareRes.data || [];
       // 文件夹分享给哪些 Business（一个文件夹可以好几个）：RLS 只给我看得到的
@@ -3182,9 +3182,10 @@ window.GWHome = (function () {
       let chosen = link ? link.icon : "link";
       let color = link ? link.color || "" : "";
       let photo = link ? link.image_url || null : null;
-      // 规定给哪些 Business（那个 Business 的人都会在区块里看到这个图示、不能拿掉）：只能选自己所在的（Super Admin 不限）
+      // 规定给哪些 Business（那个 Business 的人都会在区块里看到这个图示、不能拿掉）：只有 Super Admin 能设定
       const bizCur = new Set(link ? (linkBiz.get(link.id) || []).map((b) => b.group_id) : []);
-      const bizOpts = sectionsOn && linkBizOn && !(o && o.ownerId && o.ownerId !== data.profile.id) && (!link || link.user_id === data.profile.id) ? S.groups.filter((g) => isSuper || myGroups.has(g.id) || bizCur.has(g.id)) : [];
+      const bizAllowed = isSuper && sectionsOn && !(o && o.ownerId && o.ownerId !== data.profile.id) && (!link || link.user_id === data.profile.id);
+      const bizOpts = bizAllowed && linkBizOn ? S.groups : [];
       const dlg = modal(
         link ? t("home.editLink") : t("fab.addLink"),
         `<form class="space-y-4">
@@ -3213,7 +3214,9 @@ window.GWHome = (function () {
               .join("")}</div>
             <p class="mt-1.5 text-xs text-slate-500">${esc(t("home.compulsoryHint"))}</p>
           </div>`
-              : ""
+              : bizAllowed && !linkBizOn
+                ? `<div><p class="mb-1.5 ${cls.label}">${esc(t("home.compulsoryTitle"))}</p><p class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">${esc(t("home.folderTagNeedsDb"))}</p></div>`
+                : ""
           }
           <div class="flex justify-end gap-2">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("home.cancel"))}</button>

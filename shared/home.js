@@ -1408,7 +1408,7 @@ window.GWHome = (function () {
       `<span title="${esc(t(f.shared_by ? "home.sharedBy" : "home.sharedBadge"))}" class="gw-icon relative flex size-14 items-center justify-center rounded-[26%] bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-sm sm:size-16">${icon("folder-open", "size-[46%]")}<span class="absolute right-1 bottom-1 flex size-[1.15rem] items-center justify-center rounded-full bg-white text-sky-600 shadow-sm">${icon("users", "size-3")}</span></span>`;
     const folderIcon = (minis) => `<span class="grid size-14 grid-cols-3 grid-rows-3 content-start gap-1 gw-icon rounded-[26%] border border-white/60 bg-white/50 p-2 backdrop-blur-xl sm:size-16 dark:border-white/10 dark:bg-white/10">${minis}</span>`;
     function cellTile({ key, kind, p, btnAttr, iconHtml, label, title, badges }) {
-      return `<div data-key="${key}" data-kind="${kind}" style="${cellCss(p)}" class="gw-item relative flex flex-col items-center justify-start pt-2.5 sm:pt-3 ${editing ? "touch-none" : ""}">
+      return `<div data-key="${key}" data-kind="${kind}" style="${cellCss(p)}" class="gw-item relative flex flex-col items-center justify-start pt-2.5 sm:pt-3">
         <button type="button" ${btnAttr} class="flex flex-col items-center gap-1.5" ${title ? `title="${esc(title)}"` : ""}>${iconHtml}<span class="${LABEL}">${esc(label)}</span></button>${editing ? badges || "" : ""}</div>`;
     }
     // Business 区块里的一个东西
@@ -1434,7 +1434,7 @@ window.GWHome = (function () {
         return cellTile({ key: it.id, kind: "folder", p, btnAttr: `data-open-folder="${it.id}"`, iconHtml: folderIcon(minis), label: it.name || "", badges: del });
       }
       // 便条（占两格宽）
-      return `<div data-key="${it.id}" data-kind="note" style="${cellCss(p)}" class="gw-item relative flex items-center px-2 sm:px-3 ${editing ? "touch-none" : ""}">
+      return `<div data-key="${it.id}" data-kind="note" style="${cellCss(p)}" class="gw-item relative flex items-center px-2 sm:px-3">
         <button type="button" data-open-note="${it.id}" class="flex h-[78px] w-full flex-col items-start overflow-hidden gw-icon rounded-2xl border border-white/50 bg-amber-200/60 p-3 text-left text-amber-950 backdrop-blur-xl sm:h-[86px] dark:bg-amber-200/70">
           <span class="flex w-full items-center gap-1.5 text-xs font-semibold">${icon("sticky-note", "size-3.5")}<span class="truncate">${esc(it.name || t("home.noteDefault"))}</span></span>
           <span class="mt-1 line-clamp-3 w-full text-xs whitespace-pre-line break-words">${esc(it.body || "")}</span>
@@ -1743,6 +1743,7 @@ window.GWHome = (function () {
     // ------------------------------------------------------------ 区块里拖东西（编辑时）：放到哪个空格就留在哪；放到文件夹上 = 收进去；两个 1×1 = 交换
     let bdrag = null;
     let bpress = null;
+    const TOUCH_HOLD = 200; // 编辑中用手指拖：先按住这么久（不然是捲动页面）
     function boxTarget(e) {
       const { list, key, id, w, h, B } = bdrag;
       const lr = list.getBoundingClientRect();
@@ -1874,14 +1875,27 @@ window.GWHome = (function () {
       if (!sectionsOn || !editing || bdrag || e.button !== 0) return;
       const el = e.target.closest("[data-list] > .gw-item[data-key]");
       if (!el || e.target.closest(".no-drag")) return;
-      bpress = { el, x: e.clientX, y: e.clientY, id: e.pointerId };
+      bpress = { el, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType !== "mouse" };
+      // 手指：按住一下（0.2 秒）才开始拖；还没到就滑动 = 捲动页面
+      if (bpress.touch) {
+        const at = { clientX: e.clientX, clientY: e.clientY };
+        bpress.timer = setTimeout(() => {
+          if (!bpress || bdrag) return;
+          startBoxDrag(at, bpress.el);
+          moveBoxDrag(at);
+          bpress = null;
+        }, TOUCH_HOLD);
+      }
     });
     root.addEventListener("pointermove", (e) => {
       if (bdrag) return moveBoxDrag(e);
       if (!bpress || e.pointerId !== bpress.id) return;
-      if (Math.hypot(e.clientX - bpress.x, e.clientY - bpress.y) > 8) (startBoxDrag(e, bpress.el), moveBoxDrag(e), (bpress = null));
+      if (Math.hypot(e.clientX - bpress.x, e.clientY - bpress.y) <= 8) return;
+      if (bpress.touch) return (clearTimeout(bpress.timer), (bpress = null)); // 在捲动页面
+      startBoxDrag(e, bpress.el), moveBoxDrag(e), (bpress = null);
     });
     const boxUp = (e) => {
+      if (bpress) clearTimeout(bpress.timer);
       bpress = null;
       if (bdrag) endBoxDrag(e.type === "pointercancel");
     };
@@ -2087,12 +2101,12 @@ window.GWHome = (function () {
     // 区块里的小工具：占整数格，四边留跟图示一样的空隙
     function cellWidget(w, p, g) {
       const inset = (g.cw - g.lw) / 2;
-      return `<div data-fw="${w.id}" data-key="fw:${w.id}" class="gw-fw relative ${editing ? "touch-none" : ""}" style="${cellCss(p)};padding:${inset}px">${fwInner(w, { w: p.w, h: p.h }, inset)}</div>`;
+      return `<div data-fw="${w.id}" data-key="fw:${w.id}" class="gw-fw relative" style="${cellCss(p)};padding:${inset}px">${fwInner(w, { w: p.w, h: p.h }, inset)}</div>`;
     }
     // 页面上的小工具（位置之后由 settlePage 摆好）
     function pageWidget(w, g, T) {
       const p = w.config.pos;
-      return `<div data-fw="${w.id}" class="gw-fw absolute p-2 ${editing ? "touch-none" : ""}" style="left:${p.x * g.hw}px;top:${(p.y + (T || 0)) * g.rh}px;width:${p.w * g.cw}px;height:${p.h * g.rh}px">${fwInner(w, p, 8)}</div>`;
+      return `<div data-fw="${w.id}" class="gw-fw absolute p-2" style="left:${p.x * g.hw}px;top:${(p.y + (T || 0)) * g.rh}px;width:${p.w * g.cw}px;height:${p.h * g.rh}px">${fwInner(w, p, 8)}</div>`;
     }
 
     // ---- 页面上的摆放（单位：横 = 半格，竖 = 行）
@@ -2418,7 +2432,7 @@ window.GWHome = (function () {
       if (!resizing && e.target.closest(".no-drag, button, input, textarea, select, a")) return;
       const w = widgets.find((x) => x.id === fw.dataset.fw);
       if (!w) return;
-      e.preventDefault();
+      if (resizing || e.pointerType === "mouse") e.preventDefault(); // 手指：不挡住捲动（按住一下才开始拖）
       const rect = fw.getBoundingClientRect();
       const sx = e.clientX;
       const sy = e.clientY;
@@ -2447,10 +2461,17 @@ window.GWHome = (function () {
       e.stopPropagation();
       if (lp) (clearTimeout(lp.timer), (lp = null));
       lastDragEnd = Date.now(); // 按握把放开的那一下不算点击（不会打开 App、不会离开编辑）
-      // 手指拖握把时不要捲动页面
-      const noScroll = (ev) => ev.cancelable && ev.preventDefault();
+      // 手指：按住一下才开始拖（还没到就滑动 = 捲动页面）；开始拖之后才不让页面捲动
+      const touch = e.pointerType !== "mouse";
+      let held = !touch;
+      const noScroll = (ev) => held && ev.cancelable && ev.preventDefault();
       document.addEventListener("touchmove", noScroll, { passive: false });
+      const holdTimer = touch ? setTimeout(() => (held = true), TOUCH_HOLD) : null;
       const move = (ev) => {
+        if (!held) {
+          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) up({ type: "pointercancel", clientX: ev.clientX, clientY: ev.clientY }); // 在捲动页面
+          return;
+        }
         if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
         if (!moved) {
           moved = true;
@@ -2468,6 +2489,8 @@ window.GWHome = (function () {
         removeEventListener("pointermove", move);
         removeEventListener("pointerup", up);
         removeEventListener("pointercancel", up);
+        document.removeEventListener("touchmove", noScroll);
+        clearTimeout(holdTimer);
         document.body.classList.remove("gw-dragging");
         lastDragEnd = Date.now();
         if (!moved) return;

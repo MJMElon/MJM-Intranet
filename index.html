@@ -67,6 +67,24 @@
     }
   }
   if (error) return (main.innerHTML = GW.alertBox(t("errors.description")));
+  // ?gw_open=<module>: a module's own sign-in page (e.g. Mantap: "sign in with MJM Intranet")
+  // sent the person here. Signed in now: open that module straight away, in this tab, instead
+  // of landing on the home page. Only a module this person already has is ever opened;
+  // matched by its code, else by its address (…/mantap/ or …?module=mantap).
+  try {
+    const u = new URL(location.href);
+    const want = (u.searchParams.get("gw_open") || "").toLowerCase();
+    if (want) {
+      u.searchParams.delete("gw_open");
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+      if (/^[\w-]{1,40}$/.test(want)) {
+        const mods = (data && data.modules) || [];
+        const m = mods.find((x) => String(x.code || "").toLowerCase() === want)
+          || mods.find((x) => new RegExp("[/=]" + want + "([/?#&]|$)").test(String(x.url || "").toLowerCase()));
+        if (m && (await GW.openModule({ ...m, open_mode: "same_tab" }, null))) return;
+      }
+    }
+  } catch (e) { /* stay on the home page */ }
   // 资料库还没有 opispro_id / has_locations 栏位：退回旧栏位
   if (coRes && coRes.error && /opispro_id|has_locations/.test(coRes.error.message || "")) coRes = await GW.sb.from("gw_companies").select("id, name, code, short_name").eq("is_active", true).order("sort_order").order("name");
   // 模块照片

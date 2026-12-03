@@ -252,7 +252,13 @@ window.GW = (function () {
      未改初始密码 → 改密码；权限不足 → 首页。need = "user" | "manage"（super_admin 或有管理权的角色）| "super" */
   async function requireProfile(need) {
     const { session, profile } = await loadProfile();
-    if (!session) return go("login.html"), null;
+    // ?gw_open=<module>: a module's own sign-in page (e.g. Mantap) sent the person here to
+    // sign in. Keep it through the login, so the home page opens that module straight away.
+    if (!session) {
+      let want = "";
+      try { want = new URLSearchParams(location.search).get("gw_open") || ""; } catch (e) { /* ignore */ }
+      return go(/^[\w-]{1,40}$/.test(want) ? "login.html?next=" + encodeURIComponent("index.html?gw_open=" + want) : "login.html"), null;
+    }
     if (idleExpired(session)) return idleSignOut(), null; // 超过 4 小时没用：登出
     if (!profile || profile.status !== "active") {
       await sb.auth.signOut();

@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="assets/favicon.ico?v=blocks5" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=blocks5">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=blocks5">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=blocks5">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=blocks5">
+<title>FAQ · MJM Intranet</title>
+<script src="shared/head.js?v=__GW_VERSION__"></script>
+</head>
+<body>
+<main id="main"></main>
+<script>
+/* FAQ 模块：问题 + 答案、Memo、流程、SOP（可以附档案），上面一个搜索栏。
+   看得到 = 有 FAQ 模块的人（和其他模块一样在 Admin 给）；可以新增 / 修改 = Super Admin、FAQ 模块的 admin 和负责人。
+   资料：gw_faq_entries；档案：私人 bucket faq-files（打开时拿 5 分钟的链接）。 */
+(async function () {
+  const { sb, t, esc, $, $$, cls, btn, icon, modal, confirmDialog, toast, alertBox, fmtDateTime, refreshIcons } = GW;
+  const profile = await GW.requireProfile("user");
+  if (!profile) return;
+  const main = GW.shell(profile, "faq");
+  main.innerHTML = GW.spinner();
+
+  const KINDS = ["faq", "memo", "flow", "sop"];
+  const KIND_ICON = { faq: "circle-help", memo: "file-text", flow: "workflow", sop: "clipboard-list" };
+  const KIND_TONE = {
+    faq: "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300",
+    memo: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
+    flow: "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300",
+    sop: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+  };
+  const MAX_FILE = 25 * 1024 * 1024;
+  const BUCKET = "faq-files";
+
+  const [readRes, editRes, listRes] = await Promise.all([
+    sb.rpc("gw_faq_can_read"),
+    sb.rpc("gw_faq_can_edit"),
+    sb.from("gw_faq_entries").select("*").order("updated_at", { ascending: false }),
+  ]);
+  if (listRes.error || readRes.error) {
+    const missing = /gw_faq|does not exist|schema cache/i.test(((listRes.error || readRes.error).message || "") + ((listRes.error || readRes.error).code || ""));
+    return (main.innerHTML = alertBox(missing ? t("faq.needsDb") : t("errors.description"), "amber"));
+  }
+  if (!readRes.data) return (main.innerHTML = alertBox(t("faq.noAccess"), "amber"));
+  const canEdit = !!editRes.data;
+  let items = listRes.data || [];
+
+  let query = "";
+  let kind = "all";
+  let topic = "";
+  const open = new Set(); // 打开的那几个
+  const hashId = decodeURIComponent(location.hash.slice(1));
+  if (hashId && items.some((x) => x.id === hashId)) open.add(hashId);
+
+  // ---------------------------------------------------------------- 搜索：每个字都要找得到（标题、内容、主题、类型、档名）
+  const norm = (s) => String(s || "").toLowerCase();
+  const words = () => norm(query).split(/\s+/).filter(Boolean);
+  const hay = (x) => norm([x.title, x.body, x.topic, t("faq.kinds." + x.kind), ...(x.attachments || []).map((a) => a.name)].join(" \n "));
+  const matches = (x, ws) => ws.every((w) => hay(x).includes(w));
+  // 标亮找到的字（先切开再各自 esc，不会弄坏 HTML）
+  function mark(text, ws) {
+    const s = String(text || "");
+    if (!ws.length) return esc(s);
+    const re = new RegExp("(" + ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi");
+    return s
+      .split(re)
+      .map((part, i) => (i % 2 ? `<mark class="rounded bg-yellow-200 px-0.5 text-inherit dark:bg-yellow-500/40">${esc(part)}</mark>` : esc(part)))
+      .join("");
+  }
+  // 内容：保留换行，网址变成可以点的链接
+  function bodyHtml(text, ws) {
+    const s = String(text || "");
+    const parts = s.split(/(https?:\/\/[^\s<>"']+)/g);
+    return parts
+      .map((p, i) => (i % 2 ? `<a href="${esc(p)}" target="_blank" rel="noopener noreferrer" class="text-brand-600 underline break-all dark:text-brand-100">${mark(p, ws)}</a>` : mark(p, ws)))
+      .join("")
+      .replace(/\n/g, "<br>");
+  }
+  // 还没打开时，内容里第一个找到的地方给一小段
+  function snippet(x, ws) {
+    const b = String(x.body || "").replace(/\s+/g, " ").trim();
+    if (!b) return "";
+    let at = 0;
+    if (ws.length) {
+      const lb = b.toLowerCase();
+      const hits = ws.map((w) => lb.indexOf(w)).filter((i) => i >= 0);
+      if (hits.length) at = Math.max(0, Math.min(...hits) - 40);
+    }
+    const cut = b.slice(at, at + 180);
+    return (at > 0 ? "…" : "") + mark(cut, ws) + (at + 180 < b.length ? "…" : "");
+  }
+  const sizeText = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+  const fileIcon = (a) => (/^image\//.test(a.type) ? "image" : /pdf/.test(a.type) ? "file-text" : /sheet|excel|csv/.test(a.type) ? "file-spreadsheet" : "paperclip");
+
+  // ---------------------------------------------------------------- 画面
+  main.innerHTML = `<div class="mx-auto max-w-4xl space-y-4">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-semibold sm:text-2xl">${esc(t("faq.title"))}</h1>
+        <p class="mt-0.5 text-sm text-slate-500">${esc(t("faq.subtitle"))}</p>
+      </div>
+      ${canEdit ? `<button type="button" id="add" class="${btn("primary")}">${icon("plus")} ${esc(t("faq.add"))}</button>` : ""}
+    </div>
+    <label class="relative block">
+      <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">${icon("search", "size-5")}</span>
+      <input id="q" type="search" autocomplete="off" placeholder="${esc(t("faq.search"))}" class="h-12 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-11 text-base shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900">
+    </label>
+    <div id="kinds" class="flex flex-wrap gap-1.5"></div>
+    <div id="topics" class="flex flex-wrap gap-1.5"></div>
+    <p id="count" class="text-xs text-slate-500"></p>
+    <div id="list" class="space-y-2.5"></div>
+  </div>`;
+
+  const chip = (attr, label, on, n) =>
+    `<button type="button" ${attr} class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${
+      on ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+    }">${esc(label)}${n == null ? "" : `<span class="text-xs opacity-60">${n}</span>`}</button>`;
+
+  function draw() {
+    const ws = words();
+    const topics = [...new Set(items.map((x) => (x.topic || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    if (topic && !topics.includes(topic)) topic = "";
+    const searched = items.filter((x) => matches(x, ws) && (!topic || (x.topic || "").trim() === topic));
+    const shown = searched.filter((x) => kind === "all" || x.kind === kind);
+    $("#kinds").innerHTML =
+      chip('data-kind="all"', t("faq.all"), kind === "all", searched.length) +
+      KINDS.filter((k) => items.some((x) => x.kind === k)).map((k) => chip(`data-kind="${k}"`, t("faq.kinds." + k), kind === k, searched.filter((x) => x.kind === k).length)).join("");
+    $("#topics").innerHTML = topics.length > 1 || topic ? chip('data-topic=""', t("faq.allTopics"), !topic) + topics.map((tp) => chip(`data-topic="${esc(tp)}"`, tp, topic === tp)).join("") : "";
+    $("#count").textContent = ws.length ? t("faq.results", { count: shown.length }) : "";
+    $("#list").innerHTML = shown.length
+      ? shown.map((x) => card(x, ws)).join("")
+      : `<div class="${cls.empty}">${esc(ws.length ? t("faq.noResults", { q: query.trim() }) : canEdit ? t("faq.emptyEditor") : t("faq.empty"))}</div>`;
+    refreshIcons();
+  }
+
+  function card(x, ws) {
+    const isOpen = open.has(x.id);
+    const files = x.attachments || [];
+    return `<article data-id="${x.id}" class="${cls.card} overflow-hidden">
+      <button type="button" data-toggle="${x.id}" aria-expanded="${isOpen}" class="flex w-full items-start gap-3 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50">
+        <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ${KIND_TONE[x.kind]}">${icon(KIND_ICON[x.kind], "size-4")}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block font-medium">${mark(x.title, ws)}</span>
+          <span class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            <span class="rounded-md px-1.5 py-0.5 font-medium ${KIND_TONE[x.kind]}">${esc(t("faq.kinds." + x.kind))}</span>
+            ${x.topic ? `<span class="rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">${mark(x.topic, ws)}</span>` : ""}
+            ${files.length ? `<span class="inline-flex items-center gap-0.5">${icon("paperclip", "size-3.5")}${files.length}</span>` : ""}
+          </span>
+          ${!isOpen && x.body ? `<span class="mt-1.5 line-clamp-2 block text-sm text-slate-500">${snippet(x, ws)}</span>` : ""}
+        </span>
+        <span class="mt-1 shrink-0 text-slate-400">${icon(isOpen ? "chevron-up" : "chevron-down", "size-5")}</span>
+      </button>
+      ${
+        isOpen
+          ? `<div class="border-t border-slate-100 px-4 pt-3 pb-4 dark:border-slate-800">
+          ${x.body ? `<div class="text-sm leading-relaxed text-slate-700 dark:text-slate-200">${bodyHtml(x.body, ws)}</div>` : ""}
+          ${
+            files.length
+              ? `<div class="mt-3 flex flex-wrap gap-2">${files
+                  .map(
+                    (a, i) => `<button type="button" data-file="${x.id}:${i}" class="inline-flex max-w-full items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-sm hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-800/60 dark:hover:bg-slate-800">
+                      ${icon(fileIcon(a), "size-4 shrink-0 text-slate-500")}<span class="min-w-0 truncate">${mark(a.name, ws)}</span><span class="shrink-0 text-xs text-slate-400">${esc(sizeText(a.size || 0))}</span>
+                    </button>`,
+                  )
+                  .join("")}</div>`
+              : ""
+          }
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <span class="mr-auto text-xs text-slate-400">${esc(t("faq.updated", { date: fmtDateTime(x.updated_at, { timeStyle: undefined }) }))}</span>
+            <button type="button" data-link="${x.id}" class="${btn("ghost", "sm")}">${icon("link", "size-4")} ${esc(t("faq.copyLink"))}</button>
+            ${
+              canEdit
+                ? `<button type="button" data-edit="${x.id}" class="${btn("secondary", "sm")}">${icon("pencil", "size-4")} ${esc(t("faq.edit"))}</button>
+                   <button type="button" data-del="${x.id}" class="${btn("ghost", "sm")} text-red-600 dark:text-red-400">${icon("trash-2", "size-4")} ${esc(t("faq.delete"))}</button>`
+                : ""
+            }
+          </div>
+        </div>`
+          : ""
+      }
+    </article>`;
+  }
+
+  // 打开档案：5 分钟的链接；先开好新分页（手机才不会挡）再换网址
+  async function openFile(x, i) {
+    const a = (x.attachments || [])[i];
+    if (!a) return;
+    const viewable = /^image\//.test(a.type) || /pdf/.test(a.type);
+    const win = window.open("", "_blank");
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(a.path, 300, viewable ? undefined : { download: a.name });
+    if (error || !data || !data.signedUrl) {
+      if (win) win.close();
+      return toast(t("faq.openFailed"));
+    }
+    if (win) win.location.href = data.signedUrl;
+    else location.assign(data.signedUrl);
+  }
+
+  // ---------------------------------------------------------------- 新增 / 修改
+  function editDialog(x) {
+    const id = x ? x.id : crypto.randomUUID();
+    let files = x ? [...(x.attachments || [])] : [];
+    const fresh = []; // 这次要上传的 { file, name }
+    const removed = []; // 这次拿掉的旧档案（存好之后才真的删）
+    const topics = [...new Set(items.map((y) => (y.topic || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const k0 = x ? x.kind : kind !== "all" ? kind : "faq";
+    const dlg = modal(
+      x ? t("faq.editTitle") : t("faq.addTitle"),
+      `<form class="space-y-4">
+        <div data-err></div>
+        <div class="grid gap-3 sm:grid-cols-[10rem_1fr]">
+          <label class="block space-y-1.5"><span class="${cls.label}">${esc(t("faq.kind"))}</span>
+            <select name="kind" class="${cls.input}">${KINDS.map((k) => `<option value="${k}" ${k === k0 ? "selected" : ""}>${esc(t("faq.kinds." + k))}</option>`).join("")}</select>
+          </label>
+          <label class="block space-y-1.5"><span class="${cls.label}">${esc(t("faq.topic"))}</span>
+            <input name="topic" list="faq-topics" maxlength="60" value="${esc(x ? x.topic || "" : topic)}" placeholder="${esc(t("faq.topicHint"))}" class="${cls.input}">
+            <datalist id="faq-topics">${topics.map((tp) => `<option value="${esc(tp)}"></option>`).join("")}</datalist>
+          </label>
+        </div>
+        <label class="block space-y-1.5"><span data-title-label class="${cls.label}"></span>
+          <input name="title" required maxlength="300" value="${esc(x ? x.title : "")}" class="${cls.input}">
+        </label>
+        <label class="block space-y-1.5"><span data-body-label class="${cls.label}"></span>
+          <textarea name="body" rows="8" maxlength="20000" class="${cls.input} h-auto py-2 leading-relaxed">${esc(x ? x.body : "")}</textarea>
+        </label>
+        <div>
+          <div class="mb-1.5 flex items-center justify-between gap-2">
+            <span class="${cls.label}">${esc(t("faq.files"))}</span>
+            <label class="${btn("secondary", "sm")} cursor-pointer">${icon("upload", "size-4")} ${esc(t("faq.addFiles"))}<input type="file" data-files multiple class="hidden"></label>
+          </div>
+          <div data-file-list class="space-y-1.5"></div>
+          <p class="mt-1.5 text-xs text-slate-500">${esc(t("faq.filesHint"))}</p>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" data-cancel class="${btn("secondary")}">${esc(t("faq.cancel"))}</button>
+          <button type="submit" class="${btn("primary")}">${esc(t("faq.save"))}</button>
+        </div>
+      </form>`,
+      { wide: true },
+    );
+    const f = $("form", dlg.el);
+    const labels = () => {
+      const isFaq = f.kind.value === "faq";
+      $("[data-title-label]", dlg.el).textContent = t(isFaq ? "faq.question" : "faq.titleField");
+      $("[data-body-label]", dlg.el).textContent = t(isFaq ? "faq.answer" : "faq.description");
+    };
+    const row = (name, size, attr) => `<div class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm dark:border-slate-700">
+        ${icon("paperclip", "size-4 shrink-0 text-slate-400")}<span class="min-w-0 flex-1 truncate">${esc(name)}</span><span class="shrink-0 text-xs text-slate-400">${esc(sizeText(size || 0))}</span>
+        <button type="button" ${attr} class="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800" aria-label="${esc(t("faq.delete"))}">${icon("x", "size-4")}</button>
+      </div>`;
+    const paintFiles = () => {
+      $("[data-file-list]", dlg.el).innerHTML = files.map((a, i) => row(a.name, a.size, `data-rm-old="${i}"`)).join("") + fresh.map((a, i) => row(a.file.name, a.file.size, `data-rm-new="${i}"`)).join("");
+      refreshIcons();
+    };
+    labels();
+    paintFiles();
+    f.kind.addEventListener("change", labels);
+    $("[data-cancel]", dlg.el).onclick = dlg.close;
+    $("[data-files]", dlg.el).addEventListener("change", (e) => {
+      for (const file of e.target.files) {
+        if (file.size > MAX_FILE) toast(t("faq.fileTooBig", { name: file.name }));
+        else fresh.push({ file });
+      }
+      e.target.value = "";
+      paintFiles();
+      dlg.touch && dlg.touch();
+    });
+    $("[data-file-list]", dlg.el).addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.rmOld != null) removed.push(...files.splice(Number(b.dataset.rmOld), 1));
+      if (b.dataset.rmNew != null) fresh.splice(Number(b.dataset.rmNew), 1);
+      paintFiles();
+      dlg.touch && dlg.touch();
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = f.title.value.trim();
+      if (!title) return ($("[data-err]", dlg.el).innerHTML = alertBox(t("faq.required")));
+      const saveBtn = $('button[type="submit"]', dlg.el);
+      saveBtn.disabled = true;
+      const fail = (msg) => ((saveBtn.disabled = false), ($("[data-err]", dlg.el).innerHTML = alertBox(t("faq.saveFailed") + (msg ? " (" + msg + ")" : ""))));
+      // 先上传新档案：<id>/<随机>.<副档名>，原本的档名记在资料里
+      const uploaded = [];
+      for (const { file } of fresh) {
+        saveBtn.textContent = t("faq.uploading", { name: file.name });
+        const ext = (file.name.match(/\.([a-z0-9]{1,8})$/i) || [, "bin"])[1].toLowerCase();
+        const path = `${id}/${crypto.randomUUID()}.${ext}`;
+        const up = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type || "application/octet-stream" });
+        if (up.error) {
+          if (uploaded.length) await sb.storage.from(BUCKET).remove(uploaded.map((a) => a.path));
+          saveBtn.textContent = t("faq.save");
+          return fail(up.error.message);
+        }
+        uploaded.push({ path, name: file.name.slice(0, 200), size: file.size, type: file.type || "" });
+      }
+      saveBtn.textContent = t("faq.save");
+      const rowData = { kind: f.kind.value, title, body: f.body.value.replace(/\s+$/, ""), topic: f.topic.value.trim() || null, attachments: [...files, ...uploaded] };
+      const res = x
+        ? await sb.from("gw_faq_entries").update(rowData).eq("id", id).select().single()
+        : await sb.from("gw_faq_entries").insert({ id, ...rowData }).select().single();
+      if (res.error) {
+        if (uploaded.length) await sb.storage.from(BUCKET).remove(uploaded.map((a) => a.path));
+        return fail(res.error.message);
+      }
+      if (removed.length) await sb.storage.from(BUCKET).remove(removed.map((a) => a.path));
+      items = [res.data, ...items.filter((y) => y.id !== id)];
+      open.add(id);
+      dlg.close();
+      draw();
+      const el = $(`[data-id="${id}"]`);
+      if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+    setTimeout(() => (x ? null : f.title.focus()), 50);
+  }
+
+  // ---------------------------------------------------------------- 事件
+  $("#q").addEventListener("input", (e) => ((query = e.target.value), draw()));
+  if (matchMedia("(min-width: 640px)").matches) $("#q").focus();
+  const addBtn = $("#add");
+  if (addBtn) addBtn.onclick = () => editDialog(null);
+  main.addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const d = b.dataset;
+    if (d.kind) return ((kind = d.kind), draw());
+    if (d.topic != null && b.closest("#topics")) return ((topic = d.topic), draw());
+    if (d.toggle) {
+      open.has(d.toggle) ? open.delete(d.toggle) : open.add(d.toggle);
+      return draw();
+    }
+    const x = items.find((y) => y.id === (d.file ? d.file.split(":")[0] : d.edit || d.del || d.link));
+    if (!x) return;
+    if (d.file) return openFile(x, Number(d.file.split(":")[1]));
+    if (d.edit) return editDialog(x);
+    if (d.link) {
+      const url = location.href.split("#")[0] + "#" + x.id;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast(t("faq.copied"));
+      } catch (err) {
+        prompt(t("faq.copyLink"), url);
+      }
+      return;
+    }
+    if (d.del) {
+      const ok = await confirmDialog(t("faq.deleteTitle", { name: x.title }), t("faq.deleteBody"), t("faq.delete"), t("faq.cancel"));
+      if (!ok) return;
+      const { error } = await sb.from("gw_faq_entries").delete().eq("id", x.id);
+      if (error) return toast(t("faq.saveFailed"));
+      const paths = (x.attachments || []).map((a) => a.path);
+      if (paths.length) await sb.storage.from(BUCKET).remove(paths);
+      items = items.filter((y) => y.id !== x.id);
+      open.delete(x.id);
+      draw();
+    }
+  });
+  draw();
+  if (hashId && open.has(hashId)) {
+    const el = $(`[data-id="${hashId}"]`);
+    if (el) el.scrollIntoView({ block: "start" });
+  }
+})();
+</script>
+</body>
+</html>

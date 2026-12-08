@@ -93,6 +93,8 @@ window.GW_LANG["en"] = {
     "renameHome": "Rename",
     "removeHome": "Remove this box",
     "removeHomeNotEmpty": "Move or remove the icons in this box first.",
+    "myColor": "My colour (only I see it)",
+    "myColorHint": "Pick a colour for this icon. Only you see it; other people's view does not change. Auto = follow your Icon colours setting.",
     "editLook": "Edit look",
     "lookTitle": "Look of “{name}”",
     "lookModuleHint": "Everyone sees this look (unless they picked their own colour in Icon colours).",
@@ -372,6 +374,7 @@ window.GW_LANG["en"] = {
     "iconEach": "Each app",
     "iconAuto": "Auto",
     "color": {
+      "white": "White",
       "slate": "Slate",
       "blue": "Blue",
       "teal": "Teal",

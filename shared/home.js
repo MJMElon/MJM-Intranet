@@ -1610,8 +1610,14 @@ window.GWHome = (function () {
     // Business 下拉（所有 Business 合成一个区块时，点标题打开）
     function bizMenuHtml(cur, B) {
       const { g } = B;
-      const row = (grp) => `<button type="button" data-biz-pick="${grp.id}" class="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"><span class="truncate">${esc(grp.name)}</span>${grp.id === cur ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>`;
-      return `<div data-pick-wrap data-biz-list class="absolute z-30 max-h-72 w-64 max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900" style="left:${Math.max(8, g.px)}px;top:${g.pt + g.th + 4}px">${bizGroups().map(row).join("")}</div>`;
+      // Wider list, one business per row with an icon; the current one is highlighted
+      const row = (grp) => {
+        const on = grp.id === cur;
+        return `<button type="button" data-biz-pick="${grp.id}" title="${esc(grp.name)}" class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm ${on ? "bg-emerald-50 font-semibold text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-100" : "font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"}">
+          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg ${on ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"}">${icon("briefcase", "size-4")}</span>
+          <span class="min-w-0 flex-1 truncate">${esc(grp.name)}</span>${on ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>`;
+      };
+      return `<div data-pick-wrap data-biz-list class="absolute z-30 max-h-[70vh] w-80 max-w-[calc(100%-1rem)] space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl sm:w-[26rem] dark:border-slate-700 dark:bg-slate-900" style="left:${Math.max(8, g.px)}px;top:${g.pt + g.th + 4}px">${bizGroups().map(row).join("")}</div>`;
     }
     // 区块里的格子内容（图示 / 便条 / 小工具）
     function boxTiles(key, B) {

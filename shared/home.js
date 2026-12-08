@@ -701,6 +701,7 @@ window.GWHome = (function () {
             <label class="${btn("secondary", "sm")} cursor-pointer">${icon("upload", "size-4")} ${esc(t("home.linkPhoto"))}<input type="file" data-photo accept="image/*" class="hidden"></label>
             <button type="button" data-nophoto class="${btn("ghost", "sm")} hidden text-red-600 dark:text-red-400">${icon("image-off", "size-4")} ${esc(t("home.linkRemovePhoto"))}</button>
           </div>
+          ${o.extra ? `<div data-look-extra><p class="mb-1.5 ${cls.label}">${esc(o.extra.label)}</p>${o.extra.html}</div>` : ""}
           <div class="flex justify-end gap-2">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("home.cancel"))}</button>
             <button type="submit" class="${btn("primary")}">${esc(t("home.save"))}</button>
@@ -738,9 +739,13 @@ window.GWHome = (function () {
         paint();
       });
       $("[data-cancel]", dlg.el).onclick = dlg.close;
+      if (o.extra) o.extra.bind($("[data-look-extra]", dlg.el));
       $("form", dlg.el).addEventListener("submit", async (e) => {
         e.preventDefault();
-        const msg = await o.save({ icon: chosen, color: color || null, image_url: photo });
+        const sub = $("[type=submit]", dlg.el);
+        sub.disabled = true;
+        const msg = (await o.save({ icon: chosen, color: color || null, image_url: photo })) || (o.extra ? await o.extra.save() : null);
+        sub.disabled = false;
         if (msg) return ($("[data-err]", dlg.el).innerHTML = GW.alertBox(msg));
         dlg.close();
         draw();
@@ -772,8 +777,11 @@ window.GWHome = (function () {
       const f = folders.find((x) => x.id === id);
       if (!f || !canLook("folder", id)) return;
       const lk0 = f.look || {};
+      // 有 Business 的话：在同一个窗里勾选这个文件夹属于哪些 Business（可取消）
+      const blk = S.groups.length ? bizShareBlock(f) : null;
       lookDialog({
         name: f.name,
+        extra: blk && { label: t("home.lookBusiness"), ...blk },
         hint: t("home.lookFolderHint"),
         icon: lk0.icon || "folder",
         color: lk0.color,
@@ -1450,24 +1458,21 @@ window.GWHome = (function () {
     const sharedFolderBase = (f) =>
       `<span title="${esc(t(f.shared_by ? "home.sharedBy" : "home.sharedBadge"))}" class="gw-icon relative flex size-14 items-center justify-center rounded-[26%] bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-sm sm:size-16">${icon("folder-open", "size-[46%]")}<span class="absolute right-1 bottom-1 flex size-[1.15rem] items-center justify-center rounded-full bg-white text-sky-600 shadow-sm">${icon("users", "size-3")}</span></span>`;
     const folderIcon = (minis) => `<span class="grid size-14 grid-cols-3 grid-rows-3 content-start gap-1 gw-icon rounded-[26%] border border-white/60 bg-white/50 p-2 backdrop-blur-xl sm:size-16 dark:border-white/10 dark:bg-white/10">${minis}</span>`;
-    function cellTile({ key, kind, p, btnAttr, iconHtml, label, title, badges, shared }) {
-      // 编辑中：分享给 / 规定给哪些 Business，名字下面一个小标签
-      const bizTag = editing && shared && shared.length ? `<span title="${esc(t("home.sharedToBiz", { names: shared.join(", ") }))}" class="mt-0.5 inline-flex max-w-[84px] items-center gap-0.5 rounded-full bg-sky-100 px-1.5 py-px text-[10px] leading-4 font-semibold text-sky-700 sm:max-w-20 dark:bg-sky-900/50 dark:text-sky-200">${icon("briefcase-business", "size-2.5 shrink-0")}<span class="truncate">${esc(shared.join(", "))}</span></span>` : "";
+    function cellTile({ key, kind, p, btnAttr, iconHtml, label, title, badges }) {
       return `<div data-key="${key}" data-kind="${kind}" style="${cellCss(p)}" class="gw-item relative flex flex-col items-center justify-start pt-2.5 sm:pt-3">
-        <button type="button" ${btnAttr} class="flex flex-col items-center gap-1.5" ${title ? `title="${esc(title)}"` : ""}>${iconHtml}<span class="${LABEL}">${esc(label)}</span></button>${bizTag}${editing ? badges || "" : ""}</div>`;
+        <button type="button" ${btnAttr} class="flex flex-col items-center gap-1.5" ${title ? `title="${esc(title)}"` : ""}>${iconHtml}<span class="${LABEL}">${esc(label)}</span></button>${editing ? badges || "" : ""}</div>`;
     }
-    const linkBizNames = (l) => (linkBiz.get(l.id) || []).map((b) => (S.groups.find((g) => g.id === b.group_id) || {}).name).filter(Boolean);
     // Business 区块里的一个东西
     function sTile(gid, it, p) {
       if (it.kind === "sfolder") {
         const f = folders.find((x) => x.id === it.folder_id);
-        return cellTile({ key: it.id, kind: "sfolder", p, btnAttr: `data-folder="${f.id}"`, iconHtml: sharedFolderIcon(f), label: f.name, title: f.name, badges: lookBadge("folder", f.id), shared: bizNames(f) });
+        return cellTile({ key: it.id, kind: "sfolder", p, btnAttr: `data-folder="${f.id}"`, iconHtml: sharedFolderIcon(f), label: f.name, title: f.name, badges: lookBadge("folder", f.id) });
       }
       if (it.kind === "slink") {
         // 规定给这个 Business 的图示：大家只能打开；加的人在编辑模式可以改、删（删了大家都没有）
         const l = linkById(it.link_id);
         const mine = l.user_id === data.profile.id;
-        return cellTile({ key: it.id, kind: "slink", p, btnAttr: `data-open-link="${l.id}"`, iconHtml: appIcon({ code: l.name, icon: l.icon, image_url: l.image_url, color: l.color }), label: l.name, title: l.url, badges: mine ? badge(`data-del-blink="${l.id}"`, "minus", t("home.delete"), BADGE_L) + badge(`data-edit-link="${l.id}"`, "pencil", t("home.editLink"), BADGE_R) : "", shared: linkBizNames(l) });
+        return cellTile({ key: it.id, kind: "slink", p, btnAttr: `data-open-link="${l.id}"`, iconHtml: appIcon({ code: l.name, icon: l.icon, image_url: l.image_url, color: l.color }), label: l.name, title: l.url, badges: mine ? badge(`data-del-blink="${l.id}"`, "minus", t("home.delete"), BADGE_L) + badge(`data-edit-link="${l.id}"`, "pencil", t("home.editLink"), BADGE_R) : "" });
       }
       if (it.kind === "module") {
         const m = modules.get(it.module_id);
@@ -1502,7 +1507,7 @@ window.GWHome = (function () {
         const shared = f.is_shared || f.shared_by;
         const iconHtml = folderLook(f, shared ? sharedFolderIcon(f) : folderIcon(minis));
         const copy = boxesOf(f).length > 0 && homeCopyOf(f.id) != null;
-        return cellTile({ key: it.key, kind: "folder", p, btnAttr: `data-folder="${f.id}"`, iconHtml, label: f.name, badges: badge(`data-remove-folder="${f.id}"`, "minus", t(copy ? "home.removeFromHome" : f.shared_by ? "home.leaveShared" : "home.deleteFolder"), BADGE_L) + lookBadge("folder", f.id), shared: sectionsOn ? bizNames(f) : [] });
+        return cellTile({ key: it.key, kind: "folder", p, btnAttr: `data-folder="${f.id}"`, iconHtml, label: f.name, badges: badge(`data-remove-folder="${f.id}"`, "minus", t(copy ? "home.removeFromHome" : f.shared_by ? "home.leaveShared" : "home.deleteFolder"), BADGE_L) + lookBadge("folder", f.id) });
       }
       return widgetTile(widgets.find((w) => w.id === it.id), p, it.key);
     }
@@ -3486,7 +3491,8 @@ window.GWHome = (function () {
         : `<span class="${cls_}">${icon("briefcase-business", "size-3.5 shrink-0")}<span class="truncate">${esc(label)}</span></span>`;
     }
     // 分享给 Business：一排 Business，勾 = 分享给那个 Business（勾了旁边选 Viewer / Editor），按 Save 存
-    function folderTagDialog(f, done) {
+    // 文件夹分享给哪些 Business：打勾 + 权限（view / edit）。folderTagDialog 和「外观」窗共用
+    function bizShareBlock(f) {
       const cur = new Map((folderBiz.get(f.id) || []).map((b) => [b.group_id, b.role || "view"]));
       const st = new Map(cur);
       const dirty = () => cur.size !== st.size || [...st].some(([g, r]) => cur.get(g) !== r);
@@ -3494,59 +3500,49 @@ window.GWHome = (function () {
           <option value="view" ${st.get(gid) !== "edit" ? "selected" : ""}>${esc(t("home.shareRoleView"))}</option>
           <option value="edit" ${st.get(gid) === "edit" ? "selected" : ""}>${esc(t("home.shareRoleEdit"))}</option>
         </select>`;
-      const dlg = modal(
-        t("home.folderTagTitle"),
-        `<div class="space-y-4">
-          <div class="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">${
-            S.groups.length
-              ? S.groups
-                  .map(
-                    (g) => `<div class="flex items-center gap-3 px-3 py-2">
-                      <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                        <input type="checkbox" data-biz-tick="${g.id}" ${st.has(g.id) ? "checked" : ""} class="size-4 accent-emerald-600">
-                        <span class="min-w-0 truncate text-sm font-medium">${esc(g.name)}</span>
-                      </label>
-                      ${roleSel(g.id)}
-                    </div>`,
-                  )
-                  .join("")
-              : `<p class="px-3 py-6 text-center text-sm text-slate-400">${esc(t("home.shareNone"))}</p>`
-          }</div>
-          <div class="flex justify-end gap-2">
-            <button type="button" data-cancel class="${btn("secondary")}">${esc(t("home.cancel"))}</button>
-            <button type="button" data-save class="${btn("primary")}">${esc(t("home.save"))}</button>
-          </div>
-        </div>`,
-        { guard: dirty },
-      );
-      $("[data-cancel]", dlg.el).onclick = dlg.close;
-      dlg.el.addEventListener("change", (e) => {
-        const el = e.target;
-        if (el.dataset.bizTick) {
-          if (el.checked) st.set(el.dataset.bizTick, $(`[data-biz-role="${el.dataset.bizTick}"]`, dlg.el).value || "view");
-          else st.delete(el.dataset.bizTick);
-          $(`[data-biz-role="${el.dataset.bizTick}"]`, dlg.el).classList.toggle("invisible", !el.checked);
-        } else if (el.dataset.bizRole && st.has(el.dataset.bizRole)) st.set(el.dataset.bizRole, el.value);
-      });
-      $("[data-save]", dlg.el).onclick = async () => {
-        if (!bizTableOn) return toast(t("home.folderTagNeedsDb"));
-        const save = $("[data-save]", dlg.el);
-        save.disabled = true;
+      const html = `<div data-biz-block class="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">${
+        S.groups.length
+          ? S.groups
+              .map(
+                (g) => `<div class="flex items-center gap-3 px-3 py-2">
+                  <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                    <input type="checkbox" data-biz-tick="${g.id}" ${st.has(g.id) ? "checked" : ""} class="size-4 accent-emerald-600">
+                    <span class="min-w-0 truncate text-sm font-medium">${esc(g.name)}</span>
+                  </label>
+                  ${roleSel(g.id)}
+                </div>`,
+              )
+              .join("")
+          : `<p class="px-3 py-6 text-center text-sm text-slate-400">${esc(t("home.shareNone"))}</p>`
+      }</div>`;
+      const bind = (root) =>
+        root.addEventListener("change", (e) => {
+          const el = e.target;
+          if (el.dataset.bizTick) {
+            if (el.checked) st.set(el.dataset.bizTick, $(`[data-biz-role="${el.dataset.bizTick}"]`, root).value || "view");
+            else st.delete(el.dataset.bizTick);
+            $(`[data-biz-role="${el.dataset.bizTick}"]`, root).classList.toggle("invisible", !el.checked);
+          } else if (el.dataset.bizRole && st.has(el.dataset.bizRole)) st.set(el.dataset.bizRole, el.value);
+        });
+      // 存：回传错误讯息（null = 成功或没改）
+      const save = async () => {
+        if (!dirty()) return null;
+        if (!bizTableOn) return t("home.folderTagNeedsDb");
         const add = [...st].filter(([g]) => !cur.has(g));
         const drop = [...cur.keys()].filter((g) => !st.has(g));
         const changed = [...st].filter(([g, r]) => cur.has(g) && cur.get(g) !== r);
-        const fail = (error) => ((save.disabled = false), toast(t("home.saveFailed") + (error && error.message ? " (" + error.message + ")" : "")));
+        const bad = (error) => t("home.saveFailed") + (error && error.message ? " (" + error.message + ")" : "");
         if (add.length) {
           const { error } = await sb.from("gw_folder_business_shares").insert(add.map(([g, r]) => ({ folder_id: f.id, group_id: g, role: r })));
-          if (error) return fail(error);
+          if (error) return bad(error);
         }
         for (const [g, r] of changed) {
           const { error } = await sb.from("gw_folder_business_shares").update({ role: r }).eq("folder_id", f.id).eq("group_id", g);
-          if (error) return fail(error);
+          if (error) return bad(error);
         }
         if (drop.length) {
           const { error } = await sb.from("gw_folder_business_shares").delete().eq("folder_id", f.id).in("group_id", drop);
-          if (error) return fail(error);
+          if (error) return bad(error);
         }
         // 分享给 Business 的文件夹就是分享用的文件夹（拥有者才有「分享」钮）
         if (st.size && !f.is_shared) {
@@ -3555,6 +3551,34 @@ window.GWHome = (function () {
         }
         const old = new Map((folderBiz.get(f.id) || []).map((b) => [b.group_id, b]));
         folderBiz.set(f.id, [...st].map(([g, r]) => ({ folder_id: f.id, group_id: g, company_id: (old.get(g) || {}).company_id || null, role: r })));
+        cur.clear();
+        st.forEach((r, g) => cur.set(g, r));
+        return null;
+      };
+      return { html, bind, dirty, save };
+    }
+
+    function folderTagDialog(f, done) {
+      const blk = bizShareBlock(f);
+      const dlg = modal(
+        t("home.folderTagTitle"),
+        `<div class="space-y-4">
+          <div data-err></div>
+          ${blk.html}
+          <div class="flex justify-end gap-2">
+            <button type="button" data-cancel class="${btn("secondary")}">${esc(t("home.cancel"))}</button>
+            <button type="button" data-save class="${btn("primary")}">${esc(t("home.save"))}</button>
+          </div>
+        </div>`,
+        { guard: blk.dirty },
+      );
+      $("[data-cancel]", dlg.el).onclick = dlg.close;
+      blk.bind(dlg.el);
+      $("[data-save]", dlg.el).onclick = async () => {
+        const save = $("[data-save]", dlg.el);
+        save.disabled = true;
+        const msg = await blk.save();
+        if (msg) return ((save.disabled = false), toast(msg));
         dlg.close();
         draw();
         if (done) done();

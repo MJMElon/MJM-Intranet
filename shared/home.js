@@ -2442,6 +2442,25 @@ window.GWHome = (function () {
       const placed = [];
       boxShown.clear();
       shown.clear();
+      // 手机（窄画面）：区块和小工具一个接一个排成一栏，每个都占满整个宽度，中间没有空位
+      // （顺序照原本的上下、左右；电脑上怎么摆、视窗拉多宽都不影响）
+      if (!g.wide) {
+        let y = 0;
+        const full = (sr.width || g.width) / g.cw; // 小工具跟区块一样宽（整个画面宽）
+        items.forEach((it) => {
+          if (it.box) boxShown.set(it.box, { ...it.r, x: 0, y });
+          else {
+            const p = { ...it.p, x: 0, y, w: full };
+            it.r = wRect(p);
+            shown.set(it.w.id, p);
+          }
+          y += it.r.h;
+        });
+        stack.dataset.laid = "1";
+        migrated = false;
+        applyShown();
+        return;
+      }
       items.forEach((it) => {
         while (placed.some((b) => hit(it.r, b))) it.r.y++;
         placed.push(it.r);

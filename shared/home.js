@@ -33,6 +33,10 @@ window.GWHome = (function () {
   ];
   // 预设「calm」：低饱和的几个蓝灰色调
   const CALM = ["from-slate-400 to-slate-600", "from-sky-400 to-sky-600", "from-slate-500 to-slate-700", "from-teal-400 to-teal-600", "from-indigo-300 to-indigo-500"];
+  // 白色（毛玻璃）也是一个可以选的颜色：选了它就回到白色图示（不管整体风格）
+  const WHITE = "white";
+  const COLOR_KEYS = [WHITE, ...Object.keys(PALETTE)];
+  const swatchBg = (c) => (c === WHITE ? "background:#fff" : `background:${PALETTE[c][1]}`);
   let ICON = { style: "glass", apps: {} };
   const hashOf = (code) => [...String(code)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   // 渐层色的 class；白色（glass）风格而且没有自己选颜色时回 null
@@ -40,6 +44,7 @@ window.GWHome = (function () {
     const own = id && ICON.apps[id]; // 自己在「图示颜色」选的（只有自己看得到）
     if (own === "white") return null; // 白色（原本的白色毛玻璃样子）
     if (own && PALETTE[own]) return PALETTE[own][0];
+    if (color === WHITE) return null;
     if (color && PALETTE[color]) return PALETTE[color][0]; // 连结 / 模块 / 文件夹自己设的颜色
     if (PALETTE[ICON.style]) return PALETTE[ICON.style][0];
     if (ICON.style === "glass") return null;
@@ -670,7 +675,36 @@ window.GWHome = (function () {
       const f = folders.find((x) => x.id === id);
       return !!f && !f.shared_by; // 只有拥有者（分享给我的不行）
     };
-    const lookBadge = (kind, id) => (canLook(kind, id) ? badge(`data-look-${kind}="${id}"`, "pencil", t("home.editLook"), BADGE_R) : "");
+    // 不能改大家看到的外观的人：模块图示的笔改成「只改自己看到的颜色」（存在自己的设定，别人看不到）
+    const lookBadge = (kind, id) =>
+      canLook(kind, id) ? badge(`data-look-${kind}="${id}"`, "pencil", t("home.editLook"), BADGE_R) : kind === "module" && !readOnly ? badge(`data-my-look="${id}"`, "pencil", t("home.myColor"), BADGE_R) : "";
+    // 只改自己看到的颜色（一个 App）
+    function myColorDialog(id) {
+      const m = modules.get(id);
+      if (!m) return;
+      const dlg = modal(t("home.lookTitle", { name: m.name }), "");
+      const paint = () => {
+        const cur = ICON.apps[id] || "";
+        dlg.el.innerHTML = `<div class="space-y-4">
+          <div class="flex items-center gap-3">${appIcon(m)}<p class="text-sm text-slate-500">${esc(t("home.myColorHint"))}</p></div>
+          <div class="flex flex-wrap gap-1.5">${["", ...COLOR_KEYS].map((c) => `<button type="button" data-my-color="${c}" title="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" aria-label="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" class="size-8 rounded-full border-2 shadow ${c === cur ? "border-slate-900 dark:border-white" : "border-white dark:border-slate-700"} ${c ? "" : "bg-gradient-to-br from-slate-300 to-slate-500"} ${c === WHITE ? "ring-1 ring-slate-300" : ""}" style="${c ? swatchBg(c) : ""}"></button>`).join("")}</div>
+          <div class="flex justify-end"><button type="button" data-done class="${btn("primary")}">${esc(t("home.save"))}</button></div>
+        </div>`;
+        refreshIcons();
+      };
+      paint();
+      dlg.el.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if ("done" in b.dataset) return dlg.close();
+        if (!("myColor" in b.dataset)) return;
+        if (b.dataset.myColor) ICON.apps[id] = b.dataset.myColor;
+        else delete ICON.apps[id];
+        paint();
+        draw();
+        saveIcons();
+      });
+    }
     // 文件夹有自己设的外观就用它；没有就用原本的样子（fallback）
     function folderLook(f, fallback) {
       const lk = f && f.look;
@@ -678,7 +712,8 @@ window.GWHome = (function () {
       const people = f.is_shared || f.shared_by || boxesOf(f).length ? `<span class="absolute right-1 bottom-1 flex size-[1.15rem] items-center justify-center rounded-full bg-white text-sky-600 shadow-sm">${icon("users", "size-3")}</span>` : "";
       if (lk.image_url && ownPhoto(lk.image_url)) return `<span class="gw-icon relative flex size-14 overflow-hidden rounded-[26%] bg-white shadow-sm sm:size-16"><img src="${esc(lk.image_url)}" alt="" class="size-full object-cover">${people}</span>`;
       const grad = lk.color && PALETTE[lk.color] ? PALETTE[lk.color][0] : "from-sky-400 to-indigo-500";
-      return `<span class="gw-icon relative flex size-14 items-center justify-center rounded-[26%] bg-gradient-to-br ${grad} text-white shadow-sm sm:size-16">${lookSym(lk.icon || "folder", "size-[46%]")}${people}</span>`;
+      const skin = lk.color === WHITE ? GLASS : `bg-gradient-to-br ${grad} text-white`;
+      return `<span class="gw-icon relative flex size-14 items-center justify-center rounded-[26%] ${skin} shadow-sm sm:size-16">${lookSym(lk.icon || "folder", "size-[46%]")}${people}</span>`;
     }
     // 改外观的窗：图示、颜色、照片；上面有预览
     function lookDialog(o) {
@@ -5962,6 +5997,7 @@ window.GWHome = (function () {
       if (d.removeApp) return removeApp(d.removeApp);
       if (d.lookModule) return moduleLookDialog(d.lookModule);
       if (d.lookFolder) return folderLookDialog(d.lookFolder);
+      if (d.myLook) return myColorDialog(d.myLook);
       if (d.removeWidget) return removeWidget(d.removeWidget);
       if (d.removeFolder) return deleteFolder(d.removeFolder);
       if (d.resize) return resizeWidget(d.resize);

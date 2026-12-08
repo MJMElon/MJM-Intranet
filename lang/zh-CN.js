@@ -93,6 +93,8 @@ window.GW_LANG["zh-CN"] = {
     "renameHome": "改名字",
     "removeHome": "拿掉这个方块",
     "removeHomeNotEmpty": "先把这个方块里的图示移走或删掉。",
+    "myColor": "我的颜色（只有我看到）",
+    "myColorHint": "选这个图示的颜色。只有你自己看得到，别人看到的不会变。自动 = 跟着你的「图示颜色」设定。",
     "editLook": "改外观",
     "lookTitle": "「{name}」的外观",
     "lookModuleHint": "大家看到的都是这个外观（自己在「图示颜色」选过颜色的除外）。",

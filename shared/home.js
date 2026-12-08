@@ -1584,10 +1584,10 @@ window.GWHome = (function () {
       });
     }
     // 一个区块（My Home 也一样）：外框宽 = 整数格 + 半格，高 = 整数格
-    function boxShell(key, title, B, tiles, posKey) {
+    function boxShell(key, title, B, tiles, posKey, minRows) {
       const { g, n } = B;
       const mode = modeOf(key);
-      const shownRows = mode === "full" ? B.rows : 1;
+      const shownRows = mode === "full" ? Math.max(B.rows, minRows || 0) : 1;
       const pad = mode === "title" ? `${g.pt + g.tg / 2}px ${g.px}px ${g.pb + g.tg / 2}px` : `${g.pt}px ${g.px}px ${g.pb}px`;
       const emptyBiz = key !== "home" && !modsOfGroup(key).length && !sItems.some((x) => x.group_id === key);
       const body = tiles || `<p class="col-span-full row-start-1 self-center px-3 text-sm text-slate-500">${esc(t(key === "home" ? "home.homeEmpty" : emptyBiz ? "home.noModulesInBusiness" : "home.noAppsForCompany"))}</p>`;
@@ -1667,7 +1667,9 @@ window.GWHome = (function () {
 
     // 所有 Business 合成一个区块时的 Company 下拉：每个 Business 的 Company 都列出来（按 Business 分组）；选别的 Business 的 Company = 换到那个 Business
     const comboPicker = (cur) => {
+      // HQ（全部 Company）不列：要看 HQ 用 Business 下拉选
       const groups = bizGroups()
+        .filter((grp) => !(isHq(grp.id) && companiesOf(grp.id).length > 1))
         .map((grp) => ({ grp, list: companiesOf(grp.id) }))
         .filter((x) => x.list.length);
       if (!groups.length) return "";
@@ -1681,10 +1683,8 @@ window.GWHome = (function () {
       const menu = groups
         .map(
           ({ grp, list }) =>
-            `<p class="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">${esc(grp.name)}</p>` +
-            (isHq(grp.id) && list.length > 1
-              ? row(grp.id, "hq", t("home.hqAllCompanies", { count: list.length }), grp.id === cur)
-              : list.map((x) => row(grp.id, x.id, x.name, grp.id === cur && (sel === x.id || list.length === 1))).join("")),
+            `<p class="mt-1 flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 first:mt-0 dark:bg-slate-800 dark:text-slate-200">${icon("briefcase", "size-3.5 shrink-0 text-slate-500")}${esc(grp.name)}</p>` +
+            list.map((x) => row(grp.id, x.id, x.name, grp.id === cur && (sel === x.id || list.length === 1))).join(""),
         )
         .join("");
       return `<div data-pick-wrap class="relative min-w-0">
@@ -2989,9 +2989,11 @@ window.GWHome = (function () {
       // Business 里有 App（或自己放的东西）才出现；Super Admin 也一样。2 个以上：合成一个区块，只画选的那个 Business
       const groups = bizGroups();
       const one = groups.length > 1;
+      // 合成的区块一样高（用最高的那个 Business）：换 Business 时下面的东西不会上下跳
+      const maxRows = one ? Math.max(0, ...groups.map((grp) => (modeOf(grp.id) === "full" ? boxGeo(grp.id).rows : 0))) : 0;
       (one ? groups.filter((grp) => grp.id === activeBiz()) : groups).forEach((grp) => {
         const B = boxGeo(grp.id);
-        parts.push([one ? ONE : grp.id, boxShell(grp.id, grp.name, B, modeOf(grp.id) === "title" ? "" : boxTiles(grp.id, B), one ? ONE : null)]);
+        parts.push([one ? ONE : grp.id, boxShell(grp.id, grp.name, B, modeOf(grp.id) === "title" ? "" : boxTiles(grp.id, B), one ? ONE : null, maxRows)]);
       });
       if (showHome) {
         const B = boxGeo("home");
@@ -3050,6 +3052,9 @@ window.GWHome = (function () {
         : "";
       // My Home 只在有东西、或从「Add widget」加了才出现（编辑时不再突然冒出来，把区块挤开）
       const stackHtml = sectionsOn ? pageHtml(items.length > 0 || homeOn()) : "";
+      // 重画时页面不要跳：先撑住原本的高度（不然一瞬间变矮，浏览器把捲动位置拉回最上面），画好再放开、捲回原位
+      const keepY = scrollY;
+      if (sectionsOn) root.style.minHeight = root.offsetHeight + "px";
       root.innerHTML = `
         ${uninitialized ? `<div class="mb-4 rounded-2xl bg-white/70 px-3 py-2 text-sm text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">${esc(t("home.previewUninitialized"))}</div>` : ""}
         ${sectionsOn ? stackHtml : boardHtml()}
@@ -3070,6 +3075,8 @@ window.GWHome = (function () {
         settlePage(false);
         fitHeads();
         clampMenus();
+        root.style.minHeight = "";
+        if (scrollY !== keepY) scrollTo(0, Math.min(keepY, document.documentElement.scrollHeight - innerHeight));
       }
       // 「All companies」清单：宽到看得见完整的公司名；右边超出画面就往左移
       const hqList = $("[data-hq-list]", root);

@@ -105,6 +105,7 @@ window.GW_LANG["en"] = {
     "addThis": "Add",
     "chooseBusiness": "Choose business",
     "pickCompany": "Choose company",
+    "sharedToBiz": "Shared to {names}",
     "hqAllCompanies": "All companies ({count})",
     "hqShowCompanies": "Show the companies in this business",
     "hqCompaniesIncluded": "{count} companies included",

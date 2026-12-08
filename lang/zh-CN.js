@@ -105,6 +105,7 @@ window.GW_LANG["zh-CN"] = {
     "addThis": "加入",
     "chooseBusiness": "选择 Business",
     "pickCompany": "选择 Company",
+    "sharedToBiz": "分享给 {names}",
     "hqAllCompanies": "所有 Company（{count}）",
     "hqShowCompanies": "看这个 Business 包括哪些 Company",
     "hqCompaniesIncluded": "包括 {count} 家 Company",

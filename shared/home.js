@@ -1450,21 +1450,24 @@ window.GWHome = (function () {
     const sharedFolderBase = (f) =>
       `<span title="${esc(t(f.shared_by ? "home.sharedBy" : "home.sharedBadge"))}" class="gw-icon relative flex size-14 items-center justify-center rounded-[26%] bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-sm sm:size-16">${icon("folder-open", "size-[46%]")}<span class="absolute right-1 bottom-1 flex size-[1.15rem] items-center justify-center rounded-full bg-white text-sky-600 shadow-sm">${icon("users", "size-3")}</span></span>`;
     const folderIcon = (minis) => `<span class="grid size-14 grid-cols-3 grid-rows-3 content-start gap-1 gw-icon rounded-[26%] border border-white/60 bg-white/50 p-2 backdrop-blur-xl sm:size-16 dark:border-white/10 dark:bg-white/10">${minis}</span>`;
-    function cellTile({ key, kind, p, btnAttr, iconHtml, label, title, badges }) {
+    function cellTile({ key, kind, p, btnAttr, iconHtml, label, title, badges, shared }) {
+      // 编辑中：分享给 / 规定给哪些 Business，名字下面一个小标签
+      const bizTag = editing && shared && shared.length ? `<span title="${esc(t("home.sharedToBiz", { names: shared.join(", ") }))}" class="mt-0.5 inline-flex max-w-[84px] items-center gap-0.5 rounded-full bg-sky-100 px-1.5 py-px text-[10px] leading-4 font-semibold text-sky-700 sm:max-w-20 dark:bg-sky-900/50 dark:text-sky-200">${icon("briefcase-business", "size-2.5 shrink-0")}<span class="truncate">${esc(shared.join(", "))}</span></span>` : "";
       return `<div data-key="${key}" data-kind="${kind}" style="${cellCss(p)}" class="gw-item relative flex flex-col items-center justify-start pt-2.5 sm:pt-3">
-        <button type="button" ${btnAttr} class="flex flex-col items-center gap-1.5" ${title ? `title="${esc(title)}"` : ""}>${iconHtml}<span class="${LABEL}">${esc(label)}</span></button>${editing ? badges || "" : ""}</div>`;
+        <button type="button" ${btnAttr} class="flex flex-col items-center gap-1.5" ${title ? `title="${esc(title)}"` : ""}>${iconHtml}<span class="${LABEL}">${esc(label)}</span></button>${bizTag}${editing ? badges || "" : ""}</div>`;
     }
+    const linkBizNames = (l) => (linkBiz.get(l.id) || []).map((b) => (S.groups.find((g) => g.id === b.group_id) || {}).name).filter(Boolean);
     // Business 区块里的一个东西
     function sTile(gid, it, p) {
       if (it.kind === "sfolder") {
         const f = folders.find((x) => x.id === it.folder_id);
-        return cellTile({ key: it.id, kind: "sfolder", p, btnAttr: `data-folder="${f.id}"`, iconHtml: sharedFolderIcon(f), label: f.name, title: f.name, badges: lookBadge("folder", f.id) });
+        return cellTile({ key: it.id, kind: "sfolder", p, btnAttr: `data-folder="${f.id}"`, iconHtml: sharedFolderIcon(f), label: f.name, title: f.name, badges: lookBadge("folder", f.id), shared: bizNames(f) });
       }
       if (it.kind === "slink") {
         // 规定给这个 Business 的图示：大家只能打开；加的人在编辑模式可以改、删（删了大家都没有）
         const l = linkById(it.link_id);
         const mine = l.user_id === data.profile.id;
-        return cellTile({ key: it.id, kind: "slink", p, btnAttr: `data-open-link="${l.id}"`, iconHtml: appIcon({ code: l.name, icon: l.icon, image_url: l.image_url, color: l.color }), label: l.name, title: l.url, badges: mine ? badge(`data-del-blink="${l.id}"`, "minus", t("home.delete"), BADGE_L) + badge(`data-edit-link="${l.id}"`, "pencil", t("home.editLink"), BADGE_R) : "" });
+        return cellTile({ key: it.id, kind: "slink", p, btnAttr: `data-open-link="${l.id}"`, iconHtml: appIcon({ code: l.name, icon: l.icon, image_url: l.image_url, color: l.color }), label: l.name, title: l.url, badges: mine ? badge(`data-del-blink="${l.id}"`, "minus", t("home.delete"), BADGE_L) + badge(`data-edit-link="${l.id}"`, "pencil", t("home.editLink"), BADGE_R) : "", shared: linkBizNames(l) });
       }
       if (it.kind === "module") {
         const m = modules.get(it.module_id);
@@ -1499,7 +1502,7 @@ window.GWHome = (function () {
         const shared = f.is_shared || f.shared_by;
         const iconHtml = folderLook(f, shared ? sharedFolderIcon(f) : folderIcon(minis));
         const copy = boxesOf(f).length > 0 && homeCopyOf(f.id) != null;
-        return cellTile({ key: it.key, kind: "folder", p, btnAttr: `data-folder="${f.id}"`, iconHtml, label: f.name, badges: badge(`data-remove-folder="${f.id}"`, "minus", t(copy ? "home.removeFromHome" : f.shared_by ? "home.leaveShared" : "home.deleteFolder"), BADGE_L) + lookBadge("folder", f.id) });
+        return cellTile({ key: it.key, kind: "folder", p, btnAttr: `data-folder="${f.id}"`, iconHtml, label: f.name, badges: badge(`data-remove-folder="${f.id}"`, "minus", t(copy ? "home.removeFromHome" : f.shared_by ? "home.leaveShared" : "home.deleteFolder"), BADGE_L) + lookBadge("folder", f.id), shared: sectionsOn ? bizNames(f) : [] });
       }
       return widgetTile(widgets.find((w) => w.id === it.id), p, it.key);
     }

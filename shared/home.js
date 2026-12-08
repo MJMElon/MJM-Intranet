@@ -304,7 +304,8 @@ window.GWHome = (function () {
       const saved = ic && ic.config && ic.config.icons;
       // 新设计（白色 glass）之前存的图示设定（任何风格、每个 App 的颜色）都换成 glass 一次；之后存的都带 v: 2，照用户选的
       const fresh = saved && saved.v === 2;
-      ICON = fresh ? { style: saved.style || "glass", apps: { ...(saved.apps || {}) } } : { style: "glass", apps: {} };
+      // 整体风格（Calm / Colourful）不再提供：一律白色；只保留每个 App 自己选的颜色（只有自己看得到）
+      ICON = fresh ? { style: "glass", apps: { ...(saved.apps || {}) } } : { style: "glass", apps: {} };
     }
     let folders = data.folders.map((f) => ({ ...f }));
     let widgets = widgetsEnabled ? opts.widgets.map((w) => ({ ...w })).filter((w) => !(WIDGETS[w.widget_type] || {}).retired) : [];
@@ -688,7 +689,10 @@ window.GWHome = (function () {
         dlg.el.innerHTML = `<div class="space-y-4">
           <div class="flex items-center gap-3">${appIcon(m)}<p class="text-sm text-slate-500">${esc(t("home.myColorHint"))}</p></div>
           <div class="flex flex-wrap gap-1.5">${["", ...COLOR_KEYS].map((c) => `<button type="button" data-my-color="${c}" title="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" aria-label="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" class="size-8 rounded-full border-2 shadow ${c === cur ? "border-slate-900 dark:border-white" : "border-white dark:border-slate-700"} ${c ? "" : "bg-gradient-to-br from-slate-300 to-slate-500"} ${c === WHITE ? "ring-1 ring-slate-300" : ""}" style="${c ? swatchBg(c) : ""}"></button>`).join("")}</div>
-          <div class="flex justify-end"><button type="button" data-done class="${btn("primary")}">${esc(t("home.save"))}</button></div>
+          <div class="flex items-center justify-between gap-2">
+            ${canLook("module", id) ? `<button type="button" data-everyone class="text-sm font-medium text-brand-600 hover:underline dark:text-brand-100">${icon("pencil", "size-4 inline -mt-0.5")} ${esc(t("home.editLook"))}</button>` : "<span></span>"}
+            <button type="button" data-done class="${btn("primary")}">${esc(t("home.save"))}</button>
+          </div>
         </div>`;
         refreshIcons();
       };
@@ -697,6 +701,7 @@ window.GWHome = (function () {
         const b = e.target.closest("button");
         if (!b) return;
         if ("done" in b.dataset) return dlg.close();
+        if ("everyone" in b.dataset) return dlg.close(), moduleLookDialog(id);
         if (!("myColor" in b.dataset)) return;
         if (b.dataset.myColor) ICON.apps[id] = b.dataset.myColor;
         else delete ICON.apps[id];
@@ -739,6 +744,7 @@ window.GWHome = (function () {
             <button type="button" data-nophoto class="${btn("ghost", "sm")} hidden text-red-600 dark:text-red-400">${icon("image-off", "size-4")} ${esc(t("home.linkRemovePhoto"))}</button>
           </div>
           ${o.extra ? `<div data-look-extra><p class="mb-1.5 ${cls.label}">${esc(o.extra.label)}</p>${o.extra.html}</div>` : ""}
+          ${o.mine ? `<button type="button" data-look-mine class="text-sm font-medium text-brand-600 hover:underline dark:text-brand-100">${icon("palette", "size-4 inline -mt-0.5")} ${esc(t("home.myColor"))}</button>` : ""}
           <div class="flex justify-end gap-2">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("home.cancel"))}</button>
             <button type="submit" class="${btn("primary")}">${esc(t("home.save"))}</button>
@@ -778,6 +784,7 @@ window.GWHome = (function () {
       });
       $("[data-cancel]", dlg.el).onclick = dlg.close;
       if (o.extra) o.extra.bind($("[data-look-extra]", dlg.el));
+      if (o.mine) $("[data-look-mine]", dlg.el).onclick = () => (dlg.close(), o.mine());
       $("form", dlg.el).addEventListener("submit", async (e) => {
         e.preventDefault();
         const sub = $("[type=submit]", dlg.el);
@@ -800,6 +807,7 @@ window.GWHome = (function () {
         icon: m.icon,
         color: m.color,
         image_url: m.image_url,
+        mine: () => myColorDialog(id),
         firstIcon: "app-window",
         icons: Object.keys(GW.MODULE_ICONS),
         preview: (lk) => appIcon({ ...m, ...lk, id: null }),
@@ -3488,11 +3496,11 @@ window.GWHome = (function () {
             </select>
           </label>
           ${canLook("module", id) ? `<button data-look class="${btn("secondary")} w-full">${icon("pencil")} ${esc(t("home.editLook"))}</button>` : ""}
-          <button data-colors class="${btn("secondary")} w-full">${icon("palette")} ${esc(t("fab.iconColors"))}</button>
+          <button data-mycolor class="${btn("secondary")} w-full">${icon("palette")} ${esc(t("home.myColor"))}</button>
           <button data-remove class="${btn("ghost")} w-full text-red-600 dark:text-red-400">${icon("trash-2")} ${esc(t("home.removeFromHome"))}</button>
         </div>`,
       );
-      $("[data-colors]", dlg.el).onclick = () => (dlg.close(), iconColorsDialog());
+      $("[data-mycolor]", dlg.el).onclick = () => (dlg.close(), myColorDialog(id));
       const lookBtn = $("[data-look]", dlg.el);
       if (lookBtn) lookBtn.onclick = () => (dlg.close(), moduleLookDialog(id));
       $("[data-move]", dlg.el).addEventListener("change", async (e) => {
@@ -5467,68 +5475,10 @@ window.GWHome = (function () {
     async function saveIcons() {
       const w = board();
       if (!w) return;
-      w.config = { ...(w.config || {}), icons: { v: 2, style: ICON.style, apps: ICON.apps } };
+      w.config = { ...(w.config || {}), icons: { v: 2, style: "glass", apps: ICON.apps } };
       const { error } = await sb.from("gw_user_widgets").update({ config: w.config }).eq("id", w.id);
       if (error) toast(t("home.saveFailed"));
     }
-    function iconColorsDialog() {
-      const swatch = (key, on, attr, label) =>
-        `<button type="button" ${attr} aria-label="${esc(label)}" title="${esc(label)}" class="size-8 shrink-0 rounded-full border-2 ${on ? "border-slate-900 dark:border-white" : "border-white dark:border-slate-700"} shadow" style="background:${PALETTE[key][1]}"></button>`;
-      // White = the original white look (ring so it shows on a white page)
-      const whiteSwatch = (on, attr, label) =>
-        `<button type="button" ${attr} aria-label="${esc(label)}" title="${esc(label)}" class="size-8 shrink-0 rounded-full border-2 bg-white ring-1 ring-slate-300 ${on ? "border-slate-900 dark:border-white" : "border-white dark:border-slate-700"} shadow"></button>`;
-      const styleBtn = (key, label, on) => `<button type="button" data-ic-style="${key}" class="rounded-full border px-3 py-1.5 text-sm font-medium ${on ? "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-700/20 dark:text-brand-100" : "border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300"}">${esc(label)}</button>`;
-      const dlg = modal(t("fab.iconColors"), "", { wide: true });
-      const draw2 = () => {
-        dlg.el.innerHTML = `<div class="space-y-5">
-          <div>
-            <p class="mb-2 ${cls.label}">${esc(t("home.iconAll"))}</p>
-            <div class="flex flex-wrap items-center gap-2">
-              ${styleBtn("glass", t("home.iconGlass"), ICON.style === "glass")}${styleBtn("calm", t("home.iconCalm"), ICON.style === "calm")}${styleBtn("colorful", t("home.iconColorful"), ICON.style === "colorful")}
-              <span class="mx-1 h-6 w-px bg-slate-200 dark:bg-slate-700"></span>
-              ${Object.keys(PALETTE).map((k) => swatch(k, ICON.style === k, `data-ic-style="${k}"`, t("home.color." + k))).join("")}
-            </div>
-          </div>
-          <div>
-            <p class="mb-2 ${cls.label}">${esc(t("home.iconEach"))}</p>
-            <div class="max-h-[40vh] space-y-2 overflow-y-auto pr-1">
-              ${data.modules
-                .map(
-                  (m) => `<div class="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 p-2.5 dark:border-slate-800">
-                    ${appIcon(m, "size-10")}
-                    <span class="min-w-0 flex-1 basis-28 truncate text-sm font-medium">${esc(m.name)}</span>
-                    <span class="flex flex-wrap items-center gap-1.5">
-                      <button type="button" data-ic-app="${m.id}" data-color="" class="rounded-full border px-2 py-1 text-xs ${ICON.apps[m.id] ? "border-slate-300 text-slate-500 dark:border-slate-700" : "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-700/20 dark:text-brand-100"}">${esc(t("home.iconAuto"))}</button>
-                      ${whiteSwatch(ICON.apps[m.id] === "white", `data-ic-app="${m.id}" data-color="white"`, t("home.color.white"))}
-                      ${Object.keys(PALETTE).map((k) => swatch(k, ICON.apps[m.id] === k, `data-ic-app="${m.id}" data-color="${k}"`, t("home.color." + k))).join("")}
-                    </span>
-                  </div>`,
-                )
-                .join("")}
-            </div>
-          </div>
-          <div class="flex justify-end"><button type="button" data-done class="${btn("primary")}">${esc(t("home.save"))}</button></div>
-        </div>`;
-        refreshIcons();
-      };
-      draw2();
-      dlg.el.addEventListener("click", async (e) => {
-        const b = e.target.closest("button");
-        if (!b) return;
-        if ("done" in b.dataset) return dlg.close();
-        if (b.dataset.icStyle) {
-          ICON.style = b.dataset.icStyle;
-          ICON.apps = {}; // 选了整体风格，个别设定清掉，从头开始
-        } else if (b.dataset.icApp) {
-          if (b.dataset.color) ICON.apps[b.dataset.icApp] = b.dataset.color;
-          else delete ICON.apps[b.dataset.icApp];
-        } else return;
-        draw2();
-        draw();
-        saveIcons();
-      });
-    }
-
     // 在 Notice Board 直接发布 / 修改公告：super_admin 可发全公司或某个 Business；角色只能发给自己负责的 Business
     async function postNotice(notice) {
       const { data: groups } = await sb.from("gw_groups").select("id, name").order("sort_order").order("name");
@@ -6023,7 +5973,6 @@ window.GWHome = (function () {
       if ("fabToggle" in d) return ((fabOpen = !fabOpen), draw());
       if (d.fab) {
         fabOpen = false;
-        if (d.fab === "icons") return draw(), iconColorsDialog();
         if (d.fab === "tidy") return draw(), tidyWidgets();
         if (d.fab === "add-widget") sheet = "widgets";
         else if (d.fab === "add-apps") sheet = "apps";

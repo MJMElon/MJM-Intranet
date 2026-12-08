@@ -103,6 +103,8 @@ window.GW_LANG["en"] = {
     "removeHomeShared": "Folders you shared with other people will be deleted for them too.",
     "removeHomeOk": "Remove",
     "addThis": "Add",
+    "chooseBusiness": "Choose business",
+    "pickCompany": "Choose company",
     "hqAllCompanies": "All companies ({count})",
     "hqShowCompanies": "Show the companies in this business",
     "hqCompaniesIncluded": "{count} companies included",

@@ -103,6 +103,8 @@ window.GW_LANG["zh-CN"] = {
     "removeHomeShared": "你分享给别人的文件夹，别人那边也会一起删掉。",
     "removeHomeOk": "拿掉",
     "addThis": "加入",
+    "chooseBusiness": "选择 Business",
+    "pickCompany": "选择 Company",
     "hqAllCompanies": "所有 Company（{count}）",
     "hqShowCompanies": "看这个 Business 包括哪些 Company",
     "hqCompaniesIncluded": "包括 {count} 家 Company",

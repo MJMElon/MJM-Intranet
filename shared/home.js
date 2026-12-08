@@ -1135,6 +1135,7 @@ window.GWHome = (function () {
     const expanded = new Map(S ? S.state.map((x) => [x.group_id, !!x.expanded]) : []);
     let companyMenuGid = null; // 打开着 Company 选单的区块
     let estateMenuGid = null; // 打开着 Location 选单的区块
+    let bizMenuOpen = false; // 打开着 Business 选单（所有 Business 合成一个区块时）
     // 每个区块选的 Location：记在 Notice Board 小工具的 config.locations
     const estateSel = new Map(Object.entries(((opts && opts.widgets) || []).find((w) => w.widget_type === "announcements")?.config?.locations || {}));
     const estatesOf = (cid, gid) => (S && S.locations ? S.locations : []).filter((x) => x.company_id === cid && (!x.group_id || x.group_id === gid));
@@ -1195,8 +1196,18 @@ window.GWHome = (function () {
         if (companySel.get(x.group_id) !== hit.id) { companySel.set(x.group_id, hit.id); changed = true; }
       });
       const w = board();
+      // 所有 Business 合成一个区块时：切到有这家 Company 的 Business（现在的那个有就不换）
+      const mine = new Set((S.memberCompanies || []).filter((x) => x.company_id === hit.id).map((x) => x.group_id));
+      const allCo = (gid) => !!(S.groups.find((g) => g.id === gid) || {}).all_companies;
+      const gids = S.bizCompanies
+        .filter((x) => x.company_id === hit.id && S.groups.some((g) => g.id === x.group_id) && (isSuper || mine.has(x.group_id)))
+        .map((x) => x.group_id)
+        .sort((a, b) => allCo(a) - allCo(b)); // 先用那家 Company 自己的 Business，HQ（全部 Company）排后面
+      const act = w && w.config && w.config.activeBiz;
+      const nextAct = gids.length && (!gids.includes(act) || allCo(act)) ? gids[0] : act;
+      if (nextAct !== act) changed = true;
       if (!changed || !w) return;
-      w.config = { ...(w.config || {}), companies: Object.fromEntries(companySel) };
+      w.config = { ...(w.config || {}), companies: Object.fromEntries(companySel), ...(nextAct ? { activeBiz: nextAct } : {}) };
       sb.from("gw_user_widgets").update({ config: w.config }).eq("id", w.id).then(({ error }) => error && toast(t("home.saveFailed")));
     })();
     // 模块有标 Company 的，只在选了那个 Company（或选全部）时显示；没标 Company 的模块一律显示
@@ -1227,6 +1238,30 @@ window.GWHome = (function () {
       // 只算在这个 Business 被开了的模块（在别的 Business 有权限不算）
       return data.modules.filter((m) => ids.has(m.id) && (!S.myAccess || S.myAccess.some((r) => r.group_id === gid && r.module_id === m.id))); // Super Admin 也一样：有勾才显示
     };
+    /* 所有 Business 合成一个区块（看得到 2 个以上 Business 时）：
+       标题是 Business 下拉、旁边的 Company 下拉列出所有 Business 的 Company（按 Business 分组），选了别的 Business 的 Company 就换到那个 Business。
+       区块里面还是各 Business 自己的东西、大小、排法（key = Business id）；在页面上的位置用 "biz"（换 Business 不会跳来跳去）。
+       现在看的 Business 记在 Notice Board 小工具的 config.activeBiz。 */
+    const ONE = "biz";
+    const bizGroups = () => {
+      if (!S) return [];
+      const list = S.groups.filter((grp) => modsOfGroup(grp.id).length || sItems.some((x) => x.group_id === grp.id) || folders.some((f) => boxesOf(f).includes(grp.id)));
+      const order = sectionOrder();
+      const rank = (k) => (order.indexOf(k) === -1 ? 999 : order.indexOf(k));
+      return list.map((g, i) => [g, i]).sort((a, b) => rank(a[0].id) - rank(b[0].id) || a[1] - b[1]).map((x) => x[0]);
+    };
+    const oneBox = () => sectionsOn && bizGroups().length > 1;
+    const activeBiz = () => {
+      const list = bizGroups();
+      const v = boardCfg().activeBiz;
+      return (list.find((g) => g.id === v) || list[0] || {}).id || null;
+    };
+    function setActiveBiz(gid) {
+      const bw = board();
+      if (!bw || !gid || boardCfg().activeBiz === gid) return Promise.resolve();
+      bw.config = { ...(bw.config || {}), activeBiz: gid };
+      return saveBoardConfig();
+    }
     // 从区块拿掉的 App：只是这个区块不显示（权限不变），记在 Notice Board 小工具的 config.hidden = { Business id: [模块 id] }；Add Apps 可以放回去
     const boardCfg = () => (board() && board().config) || {};
     // Business 区块里的 App 一律显示（以前拿掉过的也回来）：区块的内容由 Business 决定，只有 My Home 可以自己加减
@@ -1474,13 +1509,19 @@ window.GWHome = (function () {
       const side = extra + (g.cw - g.icon) / 2;
       const step = (dir, ic, label, off) => `<button type="button" data-mode="${dir}" aria-label="${esc(label)}" title="${esc(label)}" ${off ? "disabled" : ""} class="flex size-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-white/60 disabled:pointer-events-none disabled:opacity-25 dark:hover:bg-white/10">${icon(ic, "size-4")}</button>`;
       const steps = key === "home" ? "" : step("less", "chevron-up", t("home.collapse"), mode === "title") + step("more", "chevron-down", t("home.expand"), mode === "full");
+      const one = key !== "home" && oneBox();
+      const titleHtml = one
+        ? `<h2 data-sec-title data-pick-wrap class="shrink-0 whitespace-nowrap text-[15px] leading-6 font-semibold tracking-tight text-slate-800 dark:text-slate-100"><button type="button" data-biz-menu aria-expanded="${bizMenuOpen}" title="${esc(t("home.chooseBusiness"))}" class="-mx-1.5 inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 hover:bg-white/60 dark:hover:bg-white/10">${esc(title)}${icon(bizMenuOpen ? "chevron-up" : "chevron-down", "size-4 shrink-0 text-slate-500")}</button></h2>`
+        : `<h2 data-sec-title class="shrink-0 whitespace-nowrap text-[15px] leading-6 font-semibold tracking-tight text-slate-800 dark:text-slate-100">${esc(title)}</h2>`;
       return `<div class="flex min-w-0 items-center gap-2" style="height:${g.th}px;${mode === "title" ? "" : `margin-bottom:${g.tg}px;`}padding:0 ${Math.max(0, side - 6)}px 0 ${side}px">
-        <h2 data-sec-title class="shrink-0 whitespace-nowrap text-[15px] leading-6 font-semibold tracking-tight text-slate-800 dark:text-slate-100">${esc(title)}</h2>${
+        ${titleHtml}${
           key === "home"
             ? editing && sectionsOn
               ? `<button type="button" data-home-rename class="no-drag flex size-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-white/60 dark:hover:bg-white/10" title="${esc(t("home.renameHome"))}" aria-label="${esc(t("home.renameHome"))}">${icon("pencil", "size-4")}</button>${`<button type="button" data-home-remove class="no-drag flex size-7 shrink-0 items-center justify-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30" title="${esc(t("home.removeHome"))}" aria-label="${esc(t("home.removeHome"))}">${icon("minus-circle", "size-4")}</button>`}`
               : ""
-            : companyPicker(key) // 只选 Company；Location 在模块里面自己选
+            : one
+              ? comboPicker(key)
+              : companyPicker(key) // 只选 Company；Location 在模块里面自己选
         }
         <div class="ml-auto flex shrink-0 items-center">${sectionsOn ? secGrip() : ""}${steps}</div></div>`;
     }
@@ -1535,8 +1576,15 @@ window.GWHome = (function () {
         h2.title = h2.textContent;
       });
     }
+    // 下拉选单超出画面右边（手机上常见）：往左移回来
+    function clampMenus() {
+      $$("[data-co-list], [data-biz-list]", root).forEach((el) => {
+        const over = el.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+        if (over > 0) el.style.left = (parseFloat(getComputedStyle(el).left) || 0) - over + "px";
+      });
+    }
     // 一个区块（My Home 也一样）：外框宽 = 整数格 + 半格，高 = 整数格
-    function boxShell(key, title, B, tiles) {
+    function boxShell(key, title, B, tiles, posKey) {
       const { g, n } = B;
       const mode = modeOf(key);
       const shownRows = mode === "full" ? B.rows : 1;
@@ -1547,8 +1595,15 @@ window.GWHome = (function () {
         mode === "title"
           ? ""
           : `<div data-list="${key}" data-fw-host="${key}" data-cols="${n}" class="relative mx-auto grid ${mode === "row" ? "overflow-hidden" : ""}" style="width:${n * g.cw}px;grid-template-columns:repeat(${n},${g.cw}px);grid-template-rows:repeat(${shownRows},${g.rh}px);grid-auto-rows:${g.rh}px;${mode === "row" ? `height:${g.rh}px;` : ""}">${body}<div data-box-hint class="pointer-events-none hidden rounded-2xl border-2 border-dashed"></div></div>`;
-      return `<div data-sec-wrap data-sec-key="${key}" class="p-2" style="width:${B.fill ? "100%" : (2 * n + 1) * g.hw + "px"};max-width:100%">
-        <section data-box="${key}" data-pad="${pad}" class="relative ${glassSkin} ${companyMenuGid === key || estateMenuGid === key ? "z-20" : ""}" style="padding:${pad}">${boxHead(key, title, B, mode)}${grid}${editing && mode !== "title" ? resizeGrip(key) : ""}</section></div>`;
+      const bizMenu = posKey === ONE && bizMenuOpen ? bizMenuHtml(key, B) : "";
+      return `<div data-sec-wrap data-sec-key="${posKey || key}" class="p-2" style="width:${B.fill ? "100%" : (2 * n + 1) * g.hw + "px"};max-width:100%">
+        <section data-box="${key}" data-pad="${pad}" class="relative ${glassSkin} ${companyMenuGid === key || estateMenuGid === key || bizMenu ? "z-20" : ""}" style="padding:${pad}">${boxHead(key, title, B, mode)}${bizMenu}${grid}${editing && mode !== "title" ? resizeGrip(key) : ""}</section></div>`;
+    }
+    // Business 下拉（所有 Business 合成一个区块时，点标题打开）
+    function bizMenuHtml(cur, B) {
+      const { g } = B;
+      const row = (grp) => `<button type="button" data-biz-pick="${grp.id}" class="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"><span class="truncate">${esc(grp.name)}</span>${grp.id === cur ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>`;
+      return `<div data-pick-wrap data-biz-list class="absolute z-30 max-h-72 w-64 max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900" style="left:${Math.max(8, g.px)}px;top:${g.pt + g.th + 4}px">${bizGroups().map(row).join("")}</div>`;
     }
     // 区块里的格子内容（图示 / 便条 / 小工具）
     function boxTiles(key, B) {
@@ -1607,6 +1662,34 @@ window.GWHome = (function () {
       return `<div data-pick-wrap class="relative min-w-0">
         <button type="button" data-company-menu="${gid}" title="${esc(cur ? cur.name : list[0].name)}" class="inline-flex overflow-hidden max-w-[11rem] min-w-0 items-center gap-1 rounded-full border border-white/60 bg-white/50 px-2.5 py-0.5 text-xs font-medium text-slate-600 backdrop-blur hover:bg-white/70 dark:border-white/10 dark:bg-white/10 dark:text-slate-300">${icon("building-2", "size-3.5 shrink-0")}${coLabel(label, "")}${icon("chevron-down", "size-3.5 shrink-0")}</button>
         ${companyMenuGid === gid ? `<div data-co-list="${gid}" class="absolute top-full left-0 z-30 mt-1 max-h-64 w-64 overflow-y-auto rounded-xl border border-white/60 bg-white/90 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/90">${list.map((c) => row(c.id, c.name)).join("")}</div>` : ""}
+      </div>`;
+    };
+
+    // 所有 Business 合成一个区块时的 Company 下拉：每个 Business 的 Company 都列出来（按 Business 分组）；选别的 Business 的 Company = 换到那个 Business
+    const comboPicker = (cur) => {
+      const groups = bizGroups()
+        .map((grp) => ({ grp, list: companiesOf(grp.id) }))
+        .filter((x) => x.list.length);
+      if (!groups.length) return "";
+      const sel = selectedCompany(cur);
+      const c = currentCompany(cur);
+      const here = companiesOf(cur);
+      const label = isHq(cur) && here.length > 1 ? t("home.hqAllCompanies", { count: here.length }) : c ? c.short_name || c.code || c.name : t("home.pickCompany");
+      const full = isHq(cur) && here.length > 1 ? label : c ? c.name : label;
+      const row = (gid, id, text, on) =>
+        `<button type="button" data-company-pick="${id}" data-gid="${gid}" class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"><span class="truncate">${esc(text)}</span>${on ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>`;
+      const menu = groups
+        .map(
+          ({ grp, list }) =>
+            `<p class="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">${esc(grp.name)}</p>` +
+            (isHq(grp.id) && list.length > 1
+              ? row(grp.id, "hq", t("home.hqAllCompanies", { count: list.length }), grp.id === cur)
+              : list.map((x) => row(grp.id, x.id, x.name, grp.id === cur && (sel === x.id || list.length === 1))).join("")),
+        )
+        .join("");
+      return `<div data-pick-wrap class="relative min-w-0">
+        <button type="button" data-company-menu="${cur}" aria-expanded="${companyMenuGid === cur}" title="${esc(full)}" class="inline-flex overflow-hidden max-w-[14rem] min-w-0 items-center gap-1 rounded-full border border-white/60 bg-white/50 px-2.5 py-0.5 text-xs font-medium text-slate-600 backdrop-blur hover:bg-white/70 dark:border-white/10 dark:bg-white/10 dark:text-slate-300">${icon("building-2", "size-3.5 shrink-0")}${coLabel(label, "")}${icon("chevron-down", "size-3.5 shrink-0")}</button>
+        ${companyMenuGid === cur ? `<div data-co-list="${cur}" class="absolute top-full left-0 z-30 mt-1 max-h-80 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">${menu}</div>` : ""}
       </div>`;
     };
 
@@ -2278,7 +2361,12 @@ window.GWHome = (function () {
         const key = el.dataset.secKey;
         const w = Math.max(1, Math.min(g.halves, Math.round(r.width / g.hw)));
         const h = Math.max(1, Math.ceil(r.height / g.rh - 0.05));
-        const sp = g.wide ? saved[key] : null; // 手机：区块占满整行，照顺序往下排
+        let sp = g.wide ? saved[key] : null; // 手机：区块占满整行，照顺序往下排
+        if (g.wide && !sp && key === ONE) {
+          // 第一次合成：放在原本最上面（再来最左边）那个 Business 区块的位置
+          const olds = bizGroups().map((grp) => saved[grp.id]).filter(Boolean).sort((a, b) => a.y - b.y || a.x - b.x);
+          sp = olds[0] || null;
+        }
         const x = sp ? sp.x : Math.round((r.left - sr.left) / g.hw);
         const y = sp ? sp.y : Math.round((r.top - sr.top) / g.rh);
         items.push({ box: key, r: { x: Math.max(0, Math.min(x, g.halves - w)), y, w, h } });
@@ -2898,18 +2986,21 @@ window.GWHome = (function () {
       const g = pageGeo();
       const T0 = topRowsOf(pageWidgets().map((w) => w.config.pos));
       const parts = [];
-      S.groups.forEach((grp) => {
-        // Business 里有 App（或自己放的东西）才出现；Super Admin 也一样
-        if (!(modsOfGroup(grp.id).length || sItems.some((x) => x.group_id === grp.id) || folders.some((f) => boxesOf(f).includes(grp.id)))) return;
+      // Business 里有 App（或自己放的东西）才出现；Super Admin 也一样。2 个以上：合成一个区块，只画选的那个 Business
+      const groups = bizGroups();
+      const one = groups.length > 1;
+      (one ? groups.filter((grp) => grp.id === activeBiz()) : groups).forEach((grp) => {
         const B = boxGeo(grp.id);
-        parts.push([grp.id, boxShell(grp.id, grp.name, B, modeOf(grp.id) === "title" ? "" : boxTiles(grp.id, B))]);
+        parts.push([one ? ONE : grp.id, boxShell(grp.id, grp.name, B, modeOf(grp.id) === "title" ? "" : boxTiles(grp.id, B), one ? ONE : null)]);
       });
       if (showHome) {
         const B = boxGeo("home");
         parts.push(["home", boxShell("home", homeName(), B, boxTiles("home", B))]);
       }
       const order = sectionOrder();
-      const rank = (k) => (order.indexOf(k) === -1 ? 999 : order.indexOf(k));
+      const rank0 = (k) => (order.indexOf(k) === -1 ? 999 : order.indexOf(k));
+      // 合成的区块：有自己的顺序就用，没有就用排最前面的那个 Business 的
+      const rank = (k) => (k === ONE && rank0(ONE) === 999 ? Math.min(999, ...groups.map((grp) => rank0(grp.id))) : rank0(k));
       parts.sort((a, b) => rank(a[0]) - rank(b[0]));
       return `<div id="gw-frame" class="mx-auto max-w-full" style="width:${g.width}px">
         ${boardHtml()}
@@ -2978,6 +3069,7 @@ window.GWHome = (function () {
         fitBoard();
         settlePage(false);
         fitHeads();
+        clampMenus();
       }
       // 「All companies」清单：宽到看得见完整的公司名；右边超出画面就往左移
       const hqList = $("[data-hq-list]", root);
@@ -3214,7 +3306,7 @@ window.GWHome = (function () {
         `<form class="space-y-4">
           <div data-err></div>
           <label class="block space-y-1.5"><span class="${cls.label}">${esc(t("home.linkName"))}</span><input name="name" required maxlength="40" value="${esc(link ? link.name : "")}" class="${cls.input}"></label>
-          <label class="block space-y-1.5"><span class="${cls.label}">${esc(t("home.linkUrl"))}</span><input name="url" type="url" required value="${esc(link ? link.url : "https://")}" class="${cls.input}"></label>
+          <label class="block space-y-1.5"><span class="${cls.label}">${esc(t("home.linkUrl"))}</span><input name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" required maxlength="2000" value="${esc(link ? link.url : "")}" placeholder="https://www.example.com" class="${cls.input}"></label>
           <div>
             <p class="mb-1.5 ${cls.label}">${esc(t("home.linkIcon"))}</p>
             <div class="flex flex-wrap gap-1.5">${["link", ...Object.keys(GW.MODULE_ICONS)].filter((v, i, a) => a.indexOf(v) === i).map((k) => `<button type="button" data-pick-icon="${k}" class="flex size-9 items-center justify-center rounded-lg border"></button>`).join("")}</div>
@@ -3283,7 +3375,10 @@ window.GWHome = (function () {
       $("form", dlg.el).addEventListener("submit", async (e) => {
         e.preventDefault();
         const f = e.target;
-        const row = { name: f.name.value.trim(), url: f.url.value.trim(), icon: chosen, color: color || null, image_url: photo };
+        // 网址没打 http(s):// 就自动补 https://（资料库只收 http / https 开头的）
+        const rawUrl = f.url.value.trim().replace(/\s+/g, "");
+        const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : "https://" + rawUrl.replace(/^\/+/, "");
+        const row = { name: f.name.value.trim(), url, icon: chosen, color: color || null, image_url: photo };
         if (!/^https?:\/\//i.test(row.url)) return ($("[data-err]", dlg.el).innerHTML = GW.alertBox(t("home.badUrl")));
         let created = null;
         if (link) {
@@ -5743,9 +5838,10 @@ window.GWHome = (function () {
     });
     // Company / Location 下拉开着时，点它以外任何地方（包括顶栏、空白处）都收起来
     document.addEventListener("click", (e) => {
-      if (!(companyMenuGid || estateMenuGid) || (e.target.isConnected && e.target.closest("[data-pick-wrap]"))) return;
+      if (!(companyMenuGid || estateMenuGid || bizMenuOpen) || (e.target.isConnected && e.target.closest("[data-pick-wrap]"))) return;
       companyMenuGid = null;
       estateMenuGid = null;
+      bizMenuOpen = false;
       draw();
     }, true);
     root.addEventListener("click", (e) => {
@@ -5769,7 +5865,7 @@ window.GWHome = (function () {
         return;
       }
       if (!b || !root.contains(b)) {
-        if (sectionsOn && (companyMenuGid || estateMenuGid)) return ((companyMenuGid = null), (estateMenuGid = null), draw());
+        if (sectionsOn && (companyMenuGid || estateMenuGid || bizMenuOpen)) return ((companyMenuGid = null), (estateMenuGid = null), (bizMenuOpen = false), draw());
         if (fabOpen && !e.target.closest("[data-fab-toggle]")) ((fabOpen = false), draw());
         return;
       }
@@ -5777,7 +5873,15 @@ window.GWHome = (function () {
       if (sectionsOn) {
         if (companyMenuGid && !("companyMenu" in d) && !("companyPick" in d)) companyMenuGid = null;
         if (estateMenuGid && !("estateMenu" in d) && !("estatePick" in d)) estateMenuGid = null;
-        if ("companyMenu" in d) return ((estateMenuGid = null), (companyMenuGid = companyMenuGid === d.companyMenu ? null : d.companyMenu), draw());
+        if (bizMenuOpen && !("bizMenu" in d) && !("bizPick" in d)) bizMenuOpen = false;
+        if ("bizMenu" in d) return ((companyMenuGid = null), (estateMenuGid = null), (bizMenuOpen = !bizMenuOpen), draw());
+        if ("bizPick" in d) {
+          bizMenuOpen = false;
+          const saving = setActiveBiz(d.bizPick);
+          draw();
+          return saving;
+        }
+        if ("companyMenu" in d) return ((estateMenuGid = null), (bizMenuOpen = false), (companyMenuGid = companyMenuGid === d.companyMenu ? null : d.companyMenu), draw());
         if ("estateMenu" in d) return ((companyMenuGid = null), (estateMenuGid = estateMenuGid === d.estateMenu ? null : d.estateMenu), draw());
         if ("estatePick" in d) {
           estateMenuGid = null;
@@ -5790,14 +5894,14 @@ window.GWHome = (function () {
         }
         if ("companyPick" in d) {
           companyMenuGid = null;
-          companySel.set(d.gid, d.companyPick);
-          draw();
+          if (d.companyPick !== "hq") companySel.set(d.gid, d.companyPick); // "hq" = HQ 那一行：只换 Business
           const w = board();
+          if (w) w.config = { ...(w.config || {}), companies: Object.fromEntries(companySel), ...(oneBox() ? { activeBiz: d.gid } : {}) };
+          draw();
           if (!w) return;
-          w.config = { ...(w.config || {}), companies: Object.fromEntries(companySel) };
           return sb.from("gw_user_widgets").update({ config: w.config }).eq("id", w.id).then(({ error }) => error && toast(t("home.saveFailed")));
         }
-        if (d.mode) return stepBox(d.gid || b.closest("[data-sec-key]").dataset.secKey, d.mode);
+        if (d.mode) return stepBox(d.gid || (b.closest("[data-box]") || b.closest("[data-sec-key]")).dataset.box || b.closest("[data-sec-key]").dataset.secKey, d.mode);
         if (d.openFolder) return openBoxFolder(d.openFolder);
         if (d.openNote) return itemDialog(sItems.find((x) => x.id === d.openNote), null, "note");
         if (d.removeFw) return removeWidget(d.removeFw);

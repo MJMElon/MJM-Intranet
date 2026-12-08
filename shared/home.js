@@ -2440,7 +2440,7 @@ window.GWHome = (function () {
       return { box: null, ...pageFree(w, h, blocks, 0), v: 2 };
     }
 
-    // ---- 拖小工具（编辑时）：放在页面上 = 最近的空位、跟同一排对齐；放在区块上 = 那个区块里最近的空格
+    // ---- 拖小工具（编辑时）：放在页面上 = 最近的空位（大小不变，旁边的也不变）；放在区块上 = 那个区块里最近的空格
     async function dropOnPage(w, r) {
       const g = pageGeo();
       const pw = Math.max(1, Math.min(w.config.pos.w, g.halves / 2));
@@ -2455,7 +2455,8 @@ window.GWHome = (function () {
       const y = Math.max(-(topRows() + ph), y0);
       const spot = pageNear(x, y, pw, ph, blocksExcept(w.id));
       shown.set(w.id, { x: spot.x, y: spot.y, w: pw, h: ph });
-      const changed = [...alignBand(w.id, "drop"), ...compactTop()];
+      // The moved widget keeps its size and the ones beside it keep theirs (Tidy still lines rows up)
+      const changed = compactTop();
       applyShown();
       await Promise.all(commitShown([w.id, ...changed]));
     }
@@ -2490,7 +2491,7 @@ window.GWHome = (function () {
       saves.push(...settlePage(true));
       await Promise.all(saves);
     }
-    // 拖拉调整小工具大小：放开时吸附到格线；同一排的跟着对齐
+    // 拖拉调整小工具大小：放开时吸附到格线。只改这一个：旁边的小工具大小不变（要对齐用「整理」）
     // 页面上：宽度以「半格」为单位（区块宽 = 整数格 + 半格，小工具才能跟区块一样宽、边对齐）；区块里：整数格
     async function resizeWidgetEnd(w, el) {
       const g = pageGeo();
@@ -2523,7 +2524,8 @@ window.GWHome = (function () {
       let spot = { x: Math.min(cur.x, g.halves - 2 * W), y: cur.y };
       if (blocks.some((b) => hit({ x: spot.x, y: spot.y, w: 2 * W, h: nh }, b))) spot = pageNear(spot.x, spot.y, W, nh, blocks);
       shown.set(w.id, { x: spot.x, y: spot.y, w: W, h: nh });
-      const changed = [...alignBand(w.id, "resize"), ...compactTop()];
+      // Only this widget changes size: the widgets beside it keep theirs (Tidy still lines rows up)
+      const changed = compactTop();
       const saves = commitShown([w.id, ...changed]); // 先存（会改记忆中的位置），再重画
       draw();
       await Promise.all(saves);

@@ -718,8 +718,8 @@ window.GWHome = (function () {
     // 改外观的窗：图示、颜色、照片；上面有预览
     function lookDialog(o) {
       let chosen = o.icon || o.firstIcon;
-      // No colour choice here any more: saving sets the icon back to no colour of its own
-      const color = "";
+      // Colour: what everyone sees (a person's own colour in Icon colours still wins for them); "" = normal look
+      let color = o.color || "";
       let photo = o.image_url || null;
       const dlg = modal(
         t("home.lookTitle", { name: o.name }),
@@ -729,6 +729,10 @@ window.GWHome = (function () {
           <div>
             <p class="mb-1.5 ${cls.label}">${esc(t("home.linkIcon"))}</p>
             <div class="flex flex-wrap gap-1.5">${o.icons.map((k) => `<button type="button" data-pick-icon="${k}" class="flex size-9 items-center justify-center rounded-lg border"></button>`).join("")}</div>
+          </div>
+          <div>
+            <p class="mb-1.5 ${cls.label}">${esc(t("home.linkColor"))}</p>
+            <div class="flex flex-wrap gap-1.5">${["", ...COLOR_KEYS].map((c) => `<button type="button" data-pick-color="${c}" title="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" aria-label="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" class="size-7 rounded-full border-2 shadow ${c ? "" : "bg-gradient-to-br from-slate-300 to-slate-500"} ${c === WHITE ? "ring-1 ring-slate-300" : ""}" style="${c ? swatchBg(c) : ""}"></button>`).join("")}</div>
           </div>
           <div class="flex items-center gap-2">
             <label class="${btn("secondary", "sm")} cursor-pointer">${icon("upload", "size-4")} ${esc(t("home.linkPhoto"))}<input type="file" data-photo accept="image/*" class="hidden"></label>
@@ -746,12 +750,19 @@ window.GWHome = (function () {
           b.className = `flex size-9 items-center justify-center rounded-lg border ${b.dataset.pickIcon === chosen ? "border-brand-500 bg-brand-50 text-brand-600 dark:bg-brand-700/20 dark:text-brand-100" : "border-slate-200 text-slate-500 dark:border-slate-700"}`;
           b.innerHTML = lookSym(b.dataset.pickIcon, "size-4");
         });
+        $$("[data-pick-color]", dlg.el).forEach((b) => {
+          const on = b.dataset.pickColor === color;
+          b.classList.toggle("border-slate-900", on);
+          b.classList.toggle("dark:border-white", on);
+          b.classList.toggle("border-white", !on);
+        });
         $("[data-look-preview]", dlg.el).innerHTML = o.preview({ icon: chosen, color: color || null, image_url: photo });
         $("[data-nophoto]", dlg.el).classList.toggle("hidden", !photo);
         refreshIcons();
       };
       paint();
       $$("[data-pick-icon]", dlg.el).forEach((b) => b.addEventListener("click", () => ((chosen = b.dataset.pickIcon), paint())));
+      $$("[data-pick-color]", dlg.el).forEach((b) => b.addEventListener("click", () => ((color = b.dataset.pickColor), paint())));
       $("[data-nophoto]", dlg.el).addEventListener("click", () => ((photo = null), paint()));
       // 照片：先传到 link-icons（自己的资料夹、随机档名），按 Save 才记上去
       $("[data-photo]", dlg.el).addEventListener("change", async (e) => {

@@ -1373,6 +1373,21 @@
     ]).then((r) => r.map((x) => x.data || []));
     if (stale(seq)) return;
     const locations = locationRows; // 每家 Company 的 Location（勾了 has_locations 的公司才有）
+    // 主页上规定给整个 Business 的图示（连结）和分享给整个 Business 的文件夹（资料库还没有那些表就当没有）
+    const [linkShareRes, folderShareRes] = await Promise.all([
+      sb.from("gw_link_business_shares").select("link_id, group_id, company_id"),
+      sb.from("gw_folder_business_shares").select("folder_id, group_id, company_id, role"),
+    ]);
+    const linkShares = linkShareRes.error ? [] : linkShareRes.data || [];
+    const folderShares = folderShareRes.error ? [] : folderShareRes.data || [];
+    const uniq = (a) => [...new Set(a)];
+    const [bizLinkRes, bizFolderRes] = await Promise.all([
+      linkShares.length ? sb.from("gw_user_links").select("id, name, url, icon, image_url, user_id").in("id", uniq(linkShares.map((x) => x.link_id))) : { data: [] },
+      folderShares.length ? sb.from("gw_user_folders").select("id, name, user_id").in("id", uniq(folderShares.map((x) => x.folder_id))) : { data: [] },
+    ]);
+    if (stale(seq)) return;
+    const bizLinkById = new Map(((bizLinkRes && bizLinkRes.data) || []).map((x) => [x.id, x]));
+    const bizFolderById = new Map(((bizFolderRes && bizFolderRes.data) || []).map((x) => [x.id, x]));
 
     const modById = new Map(modules.map((m) => [m.id, m]));
     const coById = new Map(companies.map((c) => [c.id, c]));
@@ -1462,8 +1477,64 @@
           ${canAddCo ? `<button data-add-co="${g.id}" aria-label="${esc(ts("addCompany"))}" title="${esc(ts("addCompany"))}" class="flex size-6 items-center justify-center rounded-full border border-dashed border-slate-300 text-slate-500 hover:border-brand-500 hover:text-brand-600 dark:border-slate-600">${icon("plus", "size-3.5")}</button>` : ""}
           ${g.all_companies ? `<p class="flex basis-full items-center gap-1 pt-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">${icon("layers", "size-3.5 shrink-0")}${esc(ts("sharedAcross"))}</p>` : ""}
         </div>
+        ${sharedRow(g)}
         <div class="st-sectors grid flex-1 gap-2 p-3">${cols.map(([sid, label]) => column(g, sid, label)).join("")}</div>
       </section>`;
+    }
+    // ---- 给整个 Business 看的图示和文件夹（在主页那个 Business 区块里，大家都看得到）
+    function sharedRow(g) {
+      const own = (uid) => personName.get(uid) || "";
+      const coTag = (cid) => (cid && coById.has(cid) ? `<span class="text-[10px] font-semibold text-slate-400">${esc(coShort(coById.get(cid)))}</span>` : "");
+      const iconsHere = linkShares.filter((x) => x.group_id === g.id && bizLinkById.has(x.link_id)).map((x) => ({ ...x, l: bizLinkById.get(x.link_id) }));
+      const foldersHere = folderShares.filter((x) => x.group_id === g.id && bizFolderById.has(x.folder_id)).map((x) => ({ ...x, f: bizFolderById.get(x.folder_id) }));
+      if (!iconsHere.length && !foldersHere.length) return "";
+      const chip = "inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-white/5";
+      const pic = (l) =>
+        l.image_url
+          ? `<img src="${esc(l.image_url)}" alt="" class="size-5 shrink-0 rounded-md object-cover">`
+          : `<span class="flex size-5 shrink-0 items-center justify-center rounded-md bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300">${!l.icon || l.icon === "link" ? icon("link", "size-3") : moduleIcon(l.icon, "size-3")}</span>`;
+      const iconChips = iconsHere
+        .sort((a, b) => (a.l.name || "").localeCompare(b.l.name || ""))
+        .map(
+          ({ l, company_id }) =>
+            `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" class="${chip}" title="${esc([ts("bizIcon"), l.url, own(l.user_id) ? ts("addedBy", { name: own(l.user_id) }) : ""].filter(Boolean).join(" · "))}">${pic(l)}<span class="min-w-0 truncate">${esc(l.name)}</span>${coTag(company_id)}</a>`,
+        )
+        .join("");
+      const folderChips = foldersHere
+        .sort((a, b) => (a.f.name || "").localeCompare(b.f.name || ""))
+        .map(
+          ({ f, company_id, role }) =>
+            `<button type="button" data-biz-folder="${f.id}" class="${chip}" title="${esc([ts("bizFolder"), own(f.user_id) ? ts("addedBy", { name: own(f.user_id) }) : "", role === "edit" ? ts("everyoneCanEdit") : ""].filter(Boolean).join(" · "))}"><span class="flex size-5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-sky-400 to-indigo-500 text-white">${icon("folder-open", "size-3")}</span><span class="min-w-0 truncate">${esc(f.name)}</span>${role === "edit" ? icon("pencil", "size-3 shrink-0 text-slate-400") : ""}${coTag(company_id)}</button>`,
+        )
+        .join("");
+      return `<div class="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+        <p class="mb-1.5 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">${icon("users", "size-3.5 shrink-0")}${esc(ts("sharedToAll"))}</p>
+        <div class="flex flex-wrap gap-1.5">${iconChips}${folderChips}</div>
+      </div>`;
+    }
+    // 看文件夹里面有什么（App 和连结；只能看）
+    async function showBizFolder(fid) {
+      const f = bizFolderById.get(fid);
+      if (!f) return;
+      const m = modal(f.name, `<div data-in>${GW.spinner()}</div>`);
+      const [appRes, linkRes] = await Promise.all([
+        sb.from("gw_user_layout").select("module_id, sort_order").eq("folder_id", fid).order("sort_order"),
+        sb.from("gw_user_links").select("id, name, url, icon, image_url").eq("folder_id", fid).order("sort_order"),
+      ]);
+      const apps = ((appRes && appRes.data) || []).map((x) => modById.get(x.module_id)).filter(Boolean);
+      const lks = (linkRes && linkRes.data) || [];
+      const owner = personName.get(f.user_id);
+      const rows = [
+        ...apps.map((x) => `<li class="flex items-center gap-2.5 py-1.5">${logo(x, "size-8")}<span class="text-sm">${esc(x.name)}</span></li>`),
+        ...lks.map(
+          (l) =>
+            `<li class="flex items-center gap-2.5 py-1.5"><span class="flex size-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300">${icon("link", "size-4")}</span><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" class="min-w-0 text-sm hover:underline"><span class="block truncate">${esc(l.name)}</span><span class="block truncate text-xs text-slate-400">${esc(l.url)}</span></a></li>`,
+        ),
+      ];
+      $("[data-in]", m.el).innerHTML = `${owner ? `<p class="mb-2 text-xs text-slate-500">${esc(ts("addedBy", { name: owner }))}</p>` : ""}${
+        rows.length ? `<ul class="divide-y divide-slate-100 dark:divide-slate-800">${rows.join("")}</ul>` : `<p class="text-sm text-slate-500">${esc(ts("folderEmpty"))}</p>`
+      }`;
+      refreshIcons();
     }
 
     function draw() {
@@ -2446,6 +2517,7 @@
       if ("addSector" in d) return sectorDialog(null);
       if (d.editSector) return sectorDialog(sectors.find((x) => x.id === d.editSector));
       if (d.editBiz) return bizDialog(groups.find((x) => x.id === d.editBiz));
+      if (d.bizFolder) return showBizFolder(d.bizFolder);
       if (d.delBiz && canDelBiz) {
         const g = groups.find((x) => x.id === d.delBiz);
         if (!(await confirmDialog(tb("deleteTitle"), tb("deleteBody", { name: g.name }), tg("delete"), tg("cancel")))) return;

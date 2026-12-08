@@ -679,6 +679,12 @@ window.GW_LANG["zh-CN"] = {
       "name": "Business 名称"
     },
     "structure": {
+      "sharedToAll": "这个 Business 的人都看得到",
+      "bizIcon": "大家主页上的图示",
+      "bizFolder": "大家主页上的文件夹",
+      "addedBy": "{name} 加的",
+      "everyoneCanEdit": "这个 Business 的人都可以修改",
+      "folderEmpty": "这个文件夹是空的。",
       "sharedAcross": "所有模块在这些公司之间共用",
       "companiesTitle": "{name} 的 Company",
       "removeCoTitle": "移除 Company",

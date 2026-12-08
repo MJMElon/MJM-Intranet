@@ -679,6 +679,12 @@ window.GW_LANG["en"] = {
       "name": "Business Name"
     },
     "structure": {
+      "sharedToAll": "Shown to everyone in this business",
+      "bizIcon": "Icon on everyone's home page",
+      "bizFolder": "Folder on everyone's home page",
+      "addedBy": "Added by {name}",
+      "everyoneCanEdit": "Everyone in the business can edit",
+      "folderEmpty": "This folder is empty.",
       "sharedAcross": "All modules are shared across these companies",
       "companiesTitle": "Companies in {name}",
       "removeCoTitle": "Remove companies",

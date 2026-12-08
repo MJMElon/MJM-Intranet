@@ -1347,15 +1347,23 @@ window.GWHome = (function () {
       return { ...m, hw, halves, width: halves * hw, fit: Math.max(1, Math.floor((halves - 1) / 2)), wide: m.cw > 100 };
     };
     // ---- 区块的大小（几栏、几行）和模式，记在 Notice Board 小工具的 config.layout
-    const secLayout = (key) => ({ w: null, h: null, cols: null, rows: null, mode: null, ...((boardCfg().layout && boardCfg().layout[key]) || {}) });
+    // 所有 Business 合成一个区块时：大小和模式大家共用（config.layout.biz），换 Business 时区块不会变大变小；
+    // 第一次用排最前面那个 Business 原本的大小
+    const layKey = (key) => (key !== "home" && key !== ONE && oneBox() ? ONE : key);
+    const secLayout = (key) => {
+      const all = boardCfg().layout || {};
+      const k = layKey(key);
+      const own = k === ONE && !all[ONE] ? all[(bizGroups()[0] || {}).id] : all[k];
+      return { w: null, h: null, cols: null, rows: null, mode: null, ...(own || {}) };
+    };
     // 三种大小：title = 只看标题（Business 和 Company 名字）；row = 第一行 App；full = 全部 App
-    const modeOf = (key) => (key === "home" ? "full" : secLayout(key).mode || (expanded.get(key) ? "full" : "row"));
+    const modeOf = (key) => (key === "home" ? "full" : secLayout(key).mode || (layKey(key) === ONE ? "full" : expanded.get(key) ? "full" : "row"));
     const MODES = ["title", "row", "full"];
     // 先改画面用的资料（马上重画才会看到），再存到数据库
     function setLayout(key, patch) {
       const bw = board();
       if (!bw) return null;
-      const layout = { ...(boardCfg().layout || {}), [key]: { ...secLayout(key), ...patch } };
+      const layout = { ...(boardCfg().layout || {}), [layKey(key)]: { ...secLayout(key), ...patch } };
       bw.config = { ...(bw.config || {}), layout };
       return bw;
     }
@@ -1511,7 +1519,7 @@ window.GWHome = (function () {
       const steps = key === "home" ? "" : step("less", "chevron-up", t("home.collapse"), mode === "title") + step("more", "chevron-down", t("home.expand"), mode === "full");
       const one = key !== "home" && oneBox();
       const titleHtml = one
-        ? `<h2 data-sec-title data-pick-wrap class="shrink-0 whitespace-nowrap text-[15px] leading-6 font-semibold tracking-tight text-slate-800 dark:text-slate-100"><button type="button" data-biz-menu aria-expanded="${bizMenuOpen}" title="${esc(t("home.chooseBusiness"))}" class="-mx-1.5 inline-flex max-w-full items-center gap-1 rounded-lg px-1.5 hover:bg-white/60 dark:hover:bg-white/10">${esc(title)}${icon(bizMenuOpen ? "chevron-up" : "chevron-down", "size-4 shrink-0 text-slate-500")}</button></h2>`
+        ? `<h2 data-sec-title data-pick-wrap class="mr-1.5 shrink-0 whitespace-nowrap text-base leading-6 font-bold tracking-tight text-slate-900 dark:text-white"><button type="button" data-biz-menu aria-expanded="${bizMenuOpen}" title="${esc(t("home.chooseBusiness"))}" class="-mx-2 inline-flex max-w-full items-center gap-1.5 rounded-lg px-2 py-0.5 hover:bg-white/60 dark:hover:bg-white/10">${esc(title)}${icon(bizMenuOpen ? "chevron-up" : "chevron-down", "size-[18px] shrink-0 stroke-[2.75] text-slate-700 dark:text-slate-200")}</button></h2>`
         : `<h2 data-sec-title class="shrink-0 whitespace-nowrap text-[15px] leading-6 font-semibold tracking-tight text-slate-800 dark:text-slate-100">${esc(title)}</h2>`;
       return `<div class="flex min-w-0 items-center gap-2" style="height:${g.th}px;${mode === "title" ? "" : `margin-bottom:${g.tg}px;`}padding:0 ${Math.max(0, side - 6)}px 0 ${side}px">
         ${titleHtml}${

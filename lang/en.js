@@ -372,6 +372,7 @@ window.GW_LANG["en"] = {
     "iconEach": "Each app",
     "iconAuto": "Auto",
     "color": {
+      "white": "White",
       "slate": "Slate",
       "blue": "Blue",
       "teal": "Teal",

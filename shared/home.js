@@ -38,6 +38,7 @@ window.GWHome = (function () {
   // 渐层色的 class；白色（glass）风格而且没有自己选颜色时回 null
   const tileColor = (code, id, color) => {
     const own = id && ICON.apps[id]; // 自己在「图示颜色」选的（只有自己看得到）
+    if (own === "white") return null; // 白色（原本的白色毛玻璃样子）
     if (own && PALETTE[own]) return PALETTE[own][0];
     if (color && PALETTE[color]) return PALETTE[color][0]; // 连结 / 模块 / 文件夹自己设的颜色
     if (PALETTE[ICON.style]) return PALETTE[ICON.style][0];
@@ -682,7 +683,8 @@ window.GWHome = (function () {
     // 改外观的窗：图示、颜色、照片；上面有预览
     function lookDialog(o) {
       let chosen = o.icon || o.firstIcon;
-      let color = o.color || "";
+      // No colour choice here any more: saving sets the icon back to no colour of its own
+      const color = "";
       let photo = o.image_url || null;
       const dlg = modal(
         t("home.lookTitle", { name: o.name }),
@@ -692,10 +694,6 @@ window.GWHome = (function () {
           <div>
             <p class="mb-1.5 ${cls.label}">${esc(t("home.linkIcon"))}</p>
             <div class="flex flex-wrap gap-1.5">${o.icons.map((k) => `<button type="button" data-pick-icon="${k}" class="flex size-9 items-center justify-center rounded-lg border"></button>`).join("")}</div>
-          </div>
-          <div>
-            <p class="mb-1.5 ${cls.label}">${esc(t("home.linkColor"))}</p>
-            <div class="flex flex-wrap gap-1.5">${["", ...Object.keys(PALETTE)].map((c) => `<button type="button" data-pick-color="${c}" title="${esc(c || t("home.iconAuto"))}" class="size-7 rounded-full border-2 shadow ${c ? "" : "bg-gradient-to-br from-slate-300 to-slate-500"}" style="${c ? `background:${PALETTE[c][1]}` : ""}"></button>`).join("")}</div>
           </div>
           <div class="flex items-center gap-2">
             <label class="${btn("secondary", "sm")} cursor-pointer">${icon("upload", "size-4")} ${esc(t("home.linkPhoto"))}<input type="file" data-photo accept="image/*" class="hidden"></label>
@@ -713,18 +711,12 @@ window.GWHome = (function () {
           b.className = `flex size-9 items-center justify-center rounded-lg border ${b.dataset.pickIcon === chosen ? "border-brand-500 bg-brand-50 text-brand-600 dark:bg-brand-700/20 dark:text-brand-100" : "border-slate-200 text-slate-500 dark:border-slate-700"}`;
           b.innerHTML = lookSym(b.dataset.pickIcon, "size-4");
         });
-        $$("[data-pick-color]", dlg.el).forEach((b) => {
-          b.classList.toggle("border-slate-900", b.dataset.pickColor === color);
-          b.classList.toggle("dark:border-white", b.dataset.pickColor === color);
-          b.classList.toggle("border-white", b.dataset.pickColor !== color);
-        });
         $("[data-look-preview]", dlg.el).innerHTML = o.preview({ icon: chosen, color: color || null, image_url: photo });
         $("[data-nophoto]", dlg.el).classList.toggle("hidden", !photo);
         refreshIcons();
       };
       paint();
       $$("[data-pick-icon]", dlg.el).forEach((b) => b.addEventListener("click", () => ((chosen = b.dataset.pickIcon), paint())));
-      $$("[data-pick-color]", dlg.el).forEach((b) => b.addEventListener("click", () => ((color = b.dataset.pickColor), paint())));
       $("[data-nophoto]", dlg.el).addEventListener("click", () => ((photo = null), paint()));
       // 照片：先传到 link-icons（自己的资料夹、随机档名），按 Save 才记上去
       $("[data-photo]", dlg.el).addEventListener("change", async (e) => {
@@ -1673,11 +1665,11 @@ window.GWHome = (function () {
       const label = cur ? cur.short_name || cur.code || cur.name : list[0].name;
       const row = (id, text) => `<div data-co-row="${id}" class="flex items-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
           <span data-co-grip class="flex size-8 shrink-0 cursor-grab touch-none items-center justify-center text-slate-400 hover:text-slate-600 active:cursor-grabbing" title="${esc(t("home.dragToSort"))}">${icon("grip-vertical", "size-4")}</span>
-          <button type="button" data-company-pick="${id}" data-gid="${gid}" class="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 pr-2.5 text-left text-sm"><span class="truncate">${esc(text)}</span>${sel === id ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>
+          <button type="button" data-company-pick="${id}" data-gid="${gid}" title="${esc(text)}" class="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 pr-2.5 text-left text-sm"><span class="truncate">${esc(text)}</span>${sel === id ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>
         </div>`;
       return `<div data-pick-wrap class="relative min-w-0">
         <button type="button" data-company-menu="${gid}" title="${esc(cur ? cur.name : list[0].name)}" class="inline-flex overflow-hidden max-w-[11rem] min-w-0 items-center gap-1 rounded-full border border-white/60 bg-white/50 px-2.5 py-0.5 text-xs font-medium text-slate-600 backdrop-blur hover:bg-white/70 dark:border-white/10 dark:bg-white/10 dark:text-slate-300">${icon("building-2", "size-3.5 shrink-0")}${coLabel(label, "")}${icon("chevron-down", "size-3.5 shrink-0")}</button>
-        ${companyMenuGid === gid ? `<div data-co-list="${gid}" class="absolute top-full left-0 z-30 mt-1 max-h-64 w-64 overflow-y-auto rounded-xl border border-white/60 bg-white/90 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/90">${list.map((c) => row(c.id, c.name)).join("")}</div>` : ""}
+        ${companyMenuGid === gid ? `<div data-co-list="${gid}" class="absolute top-full left-0 z-30 mt-1 grid max-h-[70vh] w-64 max-w-[calc(100vw-1.5rem)] grid-cols-1 content-start gap-x-1 overflow-y-auto rounded-xl border border-white/60 bg-white/90 p-1.5 shadow-xl backdrop-blur-xl sm:w-[32rem] sm:grid-cols-2 dark:border-white/10 dark:bg-slate-900/90">${list.map((c) => row(c.id, c.name)).join("")}</div>` : ""}
       </div>`;
     };
 
@@ -1695,17 +1687,18 @@ window.GWHome = (function () {
       const label = isHq(cur) && here.length > 1 ? t("home.hqAllCompanies", { count: here.length }) : c ? c.short_name || c.code || c.name : t("home.pickCompany");
       const full = isHq(cur) && here.length > 1 ? label : c ? c.name : label;
       const row = (gid, id, text, on) =>
-        `<button type="button" data-company-pick="${id}" data-gid="${gid}" class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"><span class="truncate">${esc(text)}</span>${on ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>`;
+        `<button type="button" data-company-pick="${id}" data-gid="${gid}" title="${esc(text)}" class="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"><span class="truncate">${esc(text)}</span>${on ? icon("check", "size-4 shrink-0 text-emerald-600") : ""}</button>`;
       const menu = groups
         .map(
           ({ grp, list }) =>
             `<p class="mt-1 flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 first:mt-0 dark:bg-slate-800 dark:text-slate-200">${icon("briefcase", "size-3.5 shrink-0 text-slate-500")}${esc(grp.name)}</p>` +
-            list.map((x) => row(grp.id, x.id, x.name, grp.id === cur && (sel === x.id || list.length === 1))).join(""),
+            // Two columns, so a long list fits without much scrolling
+            `<div class="grid grid-cols-1 gap-x-1 sm:grid-cols-2">${list.map((x) => row(grp.id, x.id, x.name, grp.id === cur && (sel === x.id || list.length === 1))).join("")}</div>`,
         )
         .join("");
       return `<div data-pick-wrap class="relative min-w-0">
         <button type="button" data-company-menu="${cur}" aria-expanded="${companyMenuGid === cur}" title="${esc(full)}" class="inline-flex overflow-hidden max-w-[14rem] min-w-0 items-center gap-1 rounded-full border border-white/60 bg-white/50 px-2.5 py-0.5 text-xs font-medium text-slate-600 backdrop-blur hover:bg-white/70 dark:border-white/10 dark:bg-white/10 dark:text-slate-300">${icon("building-2", "size-3.5 shrink-0")}${coLabel(label, "")}${icon("chevron-down", "size-3.5 shrink-0")}</button>
-        ${companyMenuGid === cur ? `<div data-co-list="${cur}" class="absolute top-full left-0 z-30 mt-1 max-h-80 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">${menu}</div>` : ""}
+        ${companyMenuGid === cur ? `<div data-co-list="${cur}" class="absolute top-full left-0 z-30 mt-1 max-h-[70vh] w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto sm:w-[36rem] rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">${menu}</div>` : ""}
       </div>`;
     };
 
@@ -3318,7 +3311,8 @@ window.GWHome = (function () {
     // o.folderId：直接建在这个文件夹里；o.onSaved：存好之后叫
     function linkDialog(link, o) {
       let chosen = link ? link.icon : "link";
-      let color = link ? link.color || "" : "";
+      // No colour choice here any more: saving sets the link back to no colour of its own
+      const color = "";
       let photo = link ? link.image_url || null : null;
       // 规定给哪些 Business（那个 Business 的人都会在区块里看到这个图示、不能拿掉）：只有 Super Admin 能设定
       const bizCur = new Set(link ? (linkBiz.get(link.id) || []).map((b) => b.group_id) : []);
@@ -3333,10 +3327,6 @@ window.GWHome = (function () {
           <div>
             <p class="mb-1.5 ${cls.label}">${esc(t("home.linkIcon"))}</p>
             <div class="flex flex-wrap gap-1.5">${["link", ...Object.keys(GW.MODULE_ICONS)].filter((v, i, a) => a.indexOf(v) === i).map((k) => `<button type="button" data-pick-icon="${k}" class="flex size-9 items-center justify-center rounded-lg border"></button>`).join("")}</div>
-          </div>
-          <div>
-            <p class="mb-1.5 ${cls.label}">${esc(t("home.linkColor"))}</p>
-            <div class="flex flex-wrap gap-1.5">${["", ...Object.keys(PALETTE)].map((c) => `<button type="button" data-pick-color="${c}" title="${esc(c || t("home.iconAuto"))}" class="size-7 rounded-full border-2 shadow ${c ? "" : "bg-gradient-to-br from-slate-300 to-slate-500"}" style="${c ? `background:${PALETTE[c][1]}` : ""}"></button>`).join("")}</div>
           </div>
           <div class="flex items-center gap-2">
             <span data-photo-preview></span>
@@ -3368,11 +3358,6 @@ window.GWHome = (function () {
           b.innerHTML = b.dataset.pickIcon === "link" ? icon("link", "size-4") : moduleIcon(b.dataset.pickIcon, "size-4");
         });
       const paintExtra = () => {
-        $$("[data-pick-color]", dlg.el).forEach((b) => {
-          b.classList.toggle("border-slate-900", b.dataset.pickColor === color);
-          b.classList.toggle("dark:border-white", b.dataset.pickColor === color);
-          b.classList.toggle("border-white", b.dataset.pickColor !== color);
-        });
         $("[data-photo-preview]", dlg.el).innerHTML = photo ? `<img src="${esc(photo)}" alt="" class="size-9 rounded-lg object-cover ring-1 ring-slate-200">` : "";
         $("[data-nophoto]", dlg.el).classList.toggle("hidden", !photo);
       };
@@ -3380,7 +3365,6 @@ window.GWHome = (function () {
       paintExtra();
       refreshIcons();
       $$("[data-pick-icon]", dlg.el).forEach((b) => b.addEventListener("click", () => ((chosen = b.dataset.pickIcon), paint(), refreshIcons())));
-      $$("[data-pick-color]", dlg.el).forEach((b) => b.addEventListener("click", () => ((color = b.dataset.pickColor), paintExtra())));
       $("[data-nophoto]", dlg.el).addEventListener("click", () => ((photo = null), paintExtra()));
       // 自己的照片当图示：先传到 link-icons，按 Save 才记到连结上
       $("[data-photo]", dlg.el).addEventListener("change", async (e) => {
@@ -5442,6 +5426,9 @@ window.GWHome = (function () {
     function iconColorsDialog() {
       const swatch = (key, on, attr, label) =>
         `<button type="button" ${attr} aria-label="${esc(label)}" title="${esc(label)}" class="size-8 shrink-0 rounded-full border-2 ${on ? "border-slate-900 dark:border-white" : "border-white dark:border-slate-700"} shadow" style="background:${PALETTE[key][1]}"></button>`;
+      // White = the original white look (ring so it shows on a white page)
+      const whiteSwatch = (on, attr, label) =>
+        `<button type="button" ${attr} aria-label="${esc(label)}" title="${esc(label)}" class="size-8 shrink-0 rounded-full border-2 bg-white ring-1 ring-slate-300 ${on ? "border-slate-900 dark:border-white" : "border-white dark:border-slate-700"} shadow"></button>`;
       const styleBtn = (key, label, on) => `<button type="button" data-ic-style="${key}" class="rounded-full border px-3 py-1.5 text-sm font-medium ${on ? "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-700/20 dark:text-brand-100" : "border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300"}">${esc(label)}</button>`;
       const dlg = modal(t("fab.iconColors"), "", { wide: true });
       const draw2 = () => {
@@ -5464,6 +5451,7 @@ window.GWHome = (function () {
                     <span class="min-w-0 flex-1 basis-28 truncate text-sm font-medium">${esc(m.name)}</span>
                     <span class="flex flex-wrap items-center gap-1.5">
                       <button type="button" data-ic-app="${m.id}" data-color="" class="rounded-full border px-2 py-1 text-xs ${ICON.apps[m.id] ? "border-slate-300 text-slate-500 dark:border-slate-700" : "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-700/20 dark:text-brand-100"}">${esc(t("home.iconAuto"))}</button>
+                      ${whiteSwatch(ICON.apps[m.id] === "white", `data-ic-app="${m.id}" data-color="white"`, t("home.color.white"))}
                       ${Object.keys(PALETTE).map((k) => swatch(k, ICON.apps[m.id] === k, `data-ic-app="${m.id}" data-color="${k}"`, t("home.color." + k))).join("")}
                     </span>
                   </div>`,

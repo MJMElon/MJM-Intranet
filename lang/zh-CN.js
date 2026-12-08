@@ -372,6 +372,7 @@ window.GW_LANG["zh-CN"] = {
     "iconEach": "个别 App",
     "iconAuto": "自动",
     "color": {
+      "white": "白色",
       "slate": "灰蓝",
       "blue": "蓝",
       "teal": "青",

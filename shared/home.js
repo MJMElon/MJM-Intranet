@@ -37,7 +37,7 @@ window.GWHome = (function () {
   const WHITE = "white";
   const COLOR_KEYS = [WHITE, ...Object.keys(PALETTE)];
   const swatchBg = (c) => (c === WHITE ? "background:#fff" : `background:${PALETTE[c][1]}`);
-  let ICON = { style: "glass", apps: {} };
+  let ICON = { style: "glass", apps: {}, syms: {} };
   const hashOf = (code) => [...String(code)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   // 渐层色的 class；白色（glass）风格而且没有自己选颜色时回 null
   const tileColor = (code, id, color) => {
@@ -305,7 +305,7 @@ window.GWHome = (function () {
       // 新设计（白色 glass）之前存的图示设定（任何风格、每个 App 的颜色）都换成 glass 一次；之后存的都带 v: 2，照用户选的
       const fresh = saved && saved.v === 2;
       // 整体风格（Calm / Colourful）不再提供：一律白色；只保留每个 App 自己选的颜色（只有自己看得到）
-      ICON = fresh ? { style: "glass", apps: { ...(saved.apps || {}) } } : { style: "glass", apps: {} };
+      ICON = fresh ? { style: "glass", apps: { ...(saved.apps || {}) }, syms: { ...(saved.syms || {}) } } : { style: "glass", apps: {}, syms: {} };
     }
     let folders = data.folders.map((f) => ({ ...f }));
     let widgets = widgetsEnabled ? opts.widgets.map((w) => ({ ...w })).filter((w) => !(WIDGETS[w.widget_type] || {}).retired) : [];
@@ -656,7 +656,9 @@ window.GWHome = (function () {
     // 只显示传到 Intranet 自己的图片（别的网站的图片会知道谁打开了）
     const ownPhoto = (u) => String(u).startsWith(GW_CONFIG.supabaseUrl + "/storage/v1/object/public/");
     function appIcon(m, size) {
-      if (m.image_url && ownPhoto(m.image_url))
+      const mySym = m.id && ICON.syms[m.id];
+      if (mySym) m = { ...m, icon: mySym };
+      if (m.image_url && ownPhoto(m.image_url) && !(m.id && (ICON.apps[m.id] || mySym)))
         return `<span class="gw-icon relative flex ${size || "size-14 sm:size-16"} overflow-hidden rounded-[26%] bg-white"><img src="${esc(m.image_url)}" alt="" class="size-full object-cover">${newDot(m)}</span>`;
       const grad = tileColor(m.code, m.id, m.color);
       const skin = grad ? `bg-gradient-to-br ${grad} text-white` : GLASS;
@@ -678,38 +680,7 @@ window.GWHome = (function () {
     };
     // 不能改大家看到的外观的人：模块图示的笔改成「只改自己看到的颜色」（存在自己的设定，别人看不到）
     const lookBadge = (kind, id) =>
-      canLook(kind, id) ? badge(`data-look-${kind}="${id}"`, "pencil", t("home.editLook"), BADGE_R) : kind === "module" && !readOnly ? badge(`data-my-look="${id}"`, "pencil", t("home.myColor"), BADGE_R) : "";
-    // 只改自己看到的颜色（一个 App）
-    function myColorDialog(id) {
-      const m = modules.get(id);
-      if (!m) return;
-      const dlg = modal(t("home.lookTitle", { name: m.name }), "");
-      const paint = () => {
-        const cur = ICON.apps[id] || "";
-        dlg.el.innerHTML = `<div class="space-y-4">
-          <div class="flex items-center gap-3">${appIcon(m)}<p class="text-sm text-slate-500">${esc(t("home.myColorHint"))}</p></div>
-          <div class="flex flex-wrap gap-1.5">${["", ...COLOR_KEYS].map((c) => `<button type="button" data-my-color="${c}" title="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" aria-label="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" class="size-8 rounded-full border-2 shadow ${c === cur ? "border-slate-900 dark:border-white" : "border-white dark:border-slate-700"} ${c ? "" : "bg-gradient-to-br from-slate-300 to-slate-500"} ${c === WHITE ? "ring-1 ring-slate-300" : ""}" style="${c ? swatchBg(c) : ""}"></button>`).join("")}</div>
-          <div class="flex items-center justify-between gap-2">
-            ${canLook("module", id) ? `<button type="button" data-everyone class="text-sm font-medium text-brand-600 hover:underline dark:text-brand-100">${icon("pencil", "size-4 inline -mt-0.5")} ${esc(t("home.editLook"))}</button>` : "<span></span>"}
-            <button type="button" data-done class="${btn("primary")}">${esc(t("home.save"))}</button>
-          </div>
-        </div>`;
-        refreshIcons();
-      };
-      paint();
-      dlg.el.addEventListener("click", (e) => {
-        const b = e.target.closest("button");
-        if (!b) return;
-        if ("done" in b.dataset) return dlg.close();
-        if ("everyone" in b.dataset) return dlg.close(), moduleLookDialog(id);
-        if (!("myColor" in b.dataset)) return;
-        if (b.dataset.myColor) ICON.apps[id] = b.dataset.myColor;
-        else delete ICON.apps[id];
-        paint();
-        draw();
-        saveIcons();
-      });
-    }
+      canLook(kind, id) || (kind === "module" && !readOnly) ? badge(`data-look-${kind}="${id}"`, "pencil", t("home.editLook"), BADGE_R) : "";
     // 文件夹有自己设的外观就用它；没有就用原本的样子（fallback）
     function folderLook(f, fallback) {
       const lk = f && f.look;
@@ -727,7 +698,7 @@ window.GWHome = (function () {
       let color = o.color || "";
       let photo = o.image_url || null;
       const dlg = modal(
-        t("home.lookTitle", { name: o.name }),
+        o.title || t("home.lookTitle", { name: o.name }),
         `<form class="space-y-4">
           <div data-err></div>
           <div class="flex items-center gap-3"><span data-look-preview></span><p class="text-sm text-slate-500">${esc(o.hint)}</p></div>
@@ -739,12 +710,12 @@ window.GWHome = (function () {
             <p class="mb-1.5 ${cls.label}">${esc(t("home.linkColor"))}</p>
             <div class="flex flex-wrap gap-1.5">${["", ...COLOR_KEYS].map((c) => `<button type="button" data-pick-color="${c}" title="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" aria-label="${esc(c ? t("home.color." + c) : t("home.iconAuto"))}" class="size-7 rounded-full border-2 shadow ${c ? "" : "bg-gradient-to-br from-slate-300 to-slate-500"} ${c === WHITE ? "ring-1 ring-slate-300" : ""}" style="${c ? swatchBg(c) : ""}"></button>`).join("")}</div>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 ${o.noPhoto ? "hidden" : ""}">
             <label class="${btn("secondary", "sm")} cursor-pointer">${icon("upload", "size-4")} ${esc(t("home.linkPhoto"))}<input type="file" data-photo accept="image/*" class="hidden"></label>
             <button type="button" data-nophoto class="${btn("ghost", "sm")} hidden text-red-600 dark:text-red-400">${icon("image-off", "size-4")} ${esc(t("home.linkRemovePhoto"))}</button>
           </div>
           ${o.extra ? `<div data-look-extra><p class="mb-1.5 ${cls.label}">${esc(o.extra.label)}</p>${o.extra.html}</div>` : ""}
-          ${o.mine ? `<button type="button" data-look-mine class="text-sm font-medium text-brand-600 hover:underline dark:text-brand-100">${icon("palette", "size-4 inline -mt-0.5")} ${esc(t("home.myColor"))}</button>` : ""}
+          ${o.switchTo ? `<button type="button" data-look-switch class="text-sm font-medium text-brand-600 hover:underline dark:text-brand-100">${icon(o.switchTo.icon, "size-4 inline -mt-0.5")} ${esc(o.switchTo.label)}</button>` : ""}
           <div class="flex justify-end gap-2">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("home.cancel"))}</button>
             <button type="submit" class="${btn("primary")}">${esc(t("home.save"))}</button>
@@ -784,7 +755,7 @@ window.GWHome = (function () {
       });
       $("[data-cancel]", dlg.el).onclick = dlg.close;
       if (o.extra) o.extra.bind($("[data-look-extra]", dlg.el));
-      if (o.mine) $("[data-look-mine]", dlg.el).onclick = () => (dlg.close(), o.mine());
+      if (o.switchTo) $("[data-look-switch]", dlg.el).onclick = () => (dlg.close(), o.switchTo.go());
       $("form", dlg.el).addEventListener("submit", async (e) => {
         e.preventDefault();
         const sub = $("[type=submit]", dlg.el);
@@ -798,23 +769,49 @@ window.GWHome = (function () {
     }
     // 资料库还没跑这次的 SQL（栏位 / 函数不存在）
     const lookNoDb = (error) => ["42703", "42883", "PGRST202", "PGRST204"].includes(error && error.code);
-    function moduleLookDialog(id) {
+    function moduleLookDialog(id, scope) {
       const m = modules.get(id);
-      if (!m || !canLook("module", id)) return;
+      if (!m || readOnly) return;
+      const canAll = canLook("module", id);
+      if (scope !== "me" && canAll) {
+        // Icon default theme: what everyone sees
+        return lookDialog({
+          name: m.name,
+          title: t("home.lookDefaultTitle", { name: m.name }),
+          hint: t("home.lookModuleHint"),
+          icon: m.icon,
+          color: m.color,
+          image_url: m.image_url,
+          firstIcon: "app-window",
+          icons: Object.keys(GW.MODULE_ICONS),
+          preview: (lk) => appIcon({ ...m, ...lk, id: null }),
+          switchTo: { icon: "user", label: t("home.lookMine"), go: () => moduleLookDialog(id, "me") },
+          save: async (lk) => {
+            const { error } = await sb.rpc("gw_set_module_look", { p_module: id, p_icon: lk.icon, p_color: lk.color, p_image_url: lk.image_url });
+            if (error) return lookNoDb(error) ? t("home.folderTagNeedsDb") : error.code === "42501" ? t("home.lookNoRight") : t("home.saveFailed") + " (" + (error.message || "") + ")";
+            Object.assign(m, lk);
+            return null;
+          },
+        });
+      }
+      // Edit look: only I see it (saved in my own settings); Auto colour = the default colour
       lookDialog({
         name: m.name,
-        hint: t("home.lookModuleHint"),
-        icon: m.icon,
-        color: m.color,
-        image_url: m.image_url,
-        mine: () => myColorDialog(id),
+        hint: t("home.myColorHint"),
+        icon: ICON.syms[id] || m.icon,
+        color: ICON.apps[id] || "",
+        image_url: null,
+        noPhoto: true,
         firstIcon: "app-window",
         icons: Object.keys(GW.MODULE_ICONS),
-        preview: (lk) => appIcon({ ...m, ...lk, id: null }),
+        preview: (lk) => appIcon({ ...m, icon: lk.icon, color: lk.color || m.color, image_url: lk.color || lk.icon !== m.icon ? null : m.image_url, id: null }),
+        switchTo: canAll ? { icon: "users", label: t("home.lookDefaultLink"), go: () => moduleLookDialog(id, "all") } : null,
         save: async (lk) => {
-          const { error } = await sb.rpc("gw_set_module_look", { p_module: id, p_icon: lk.icon, p_color: lk.color, p_image_url: lk.image_url });
-          if (error) return lookNoDb(error) ? t("home.folderTagNeedsDb") : error.code === "42501" ? t("home.lookNoRight") : t("home.saveFailed") + " (" + (error.message || "") + ")";
-          Object.assign(m, lk);
+          if (lk.color) ICON.apps[id] = lk.color;
+          else delete ICON.apps[id];
+          if (lk.icon && lk.icon !== m.icon) ICON.syms[id] = lk.icon;
+          else delete ICON.syms[id];
+          await saveIcons();
           return null;
         },
       });
@@ -3495,12 +3492,10 @@ window.GWHome = (function () {
               ${folders.filter((f) => !f.shared_by).map((f) => `<option value="${f.id}" ${current === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}
             </select>
           </label>
-          ${canLook("module", id) ? `<button data-look class="${btn("secondary")} w-full">${icon("pencil")} ${esc(t("home.editLook"))}</button>` : ""}
-          <button data-mycolor class="${btn("secondary")} w-full">${icon("palette")} ${esc(t("home.myColor"))}</button>
+          <button data-look class="${btn("secondary")} w-full">${icon("pencil")} ${esc(t("home.editLook"))}</button>
           <button data-remove class="${btn("ghost")} w-full text-red-600 dark:text-red-400">${icon("trash-2")} ${esc(t("home.removeFromHome"))}</button>
         </div>`,
       );
-      $("[data-mycolor]", dlg.el).onclick = () => (dlg.close(), myColorDialog(id));
       const lookBtn = $("[data-look]", dlg.el);
       if (lookBtn) lookBtn.onclick = () => (dlg.close(), moduleLookDialog(id));
       $("[data-move]", dlg.el).addEventListener("change", async (e) => {
@@ -5475,7 +5470,7 @@ window.GWHome = (function () {
     async function saveIcons() {
       const w = board();
       if (!w) return;
-      w.config = { ...(w.config || {}), icons: { v: 2, style: "glass", apps: ICON.apps } };
+      w.config = { ...(w.config || {}), icons: { v: 2, style: "glass", apps: ICON.apps, syms: ICON.syms } };
       const { error } = await sb.from("gw_user_widgets").update({ config: w.config }).eq("id", w.id);
       if (error) toast(t("home.saveFailed"));
     }
@@ -5958,7 +5953,6 @@ window.GWHome = (function () {
       if (d.removeApp) return removeApp(d.removeApp);
       if (d.lookModule) return moduleLookDialog(d.lookModule);
       if (d.lookFolder) return folderLookDialog(d.lookFolder);
-      if (d.myLook) return myColorDialog(d.myLook);
       if (d.removeWidget) return removeWidget(d.removeWidget);
       if (d.removeFolder) return deleteFolder(d.removeFolder);
       if (d.resize) return resizeWidget(d.resize);

@@ -617,6 +617,10 @@ window.GW_LANG["zh-CN"] = {
     "you": "你",
     "noReactions": "还没有人按。",
     "backyard": {
+      "contact": "HQ 联络人",
+      "contactPlaceholder": "联络人的名字",
+      "contactLine": "HQ 联络人：{name}",
+      "needContact": "请输入 HQ 联络人。",
       "tab": "My Backyard",
       "add": "申请贴文",
       "requests": "申请",

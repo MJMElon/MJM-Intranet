@@ -1099,7 +1099,7 @@ window.GWHome = (function () {
       byState = "loading";
       const { data: rows, error } = await GW.sb
         .from("gw_backyard_posts")
-        .select("id, user_id, poster_name, category, item_name, company_id, company_name, photos, status, created_at")
+        .select("id, user_id, poster_name, category, item_name, company_id, company_name, contact_name, photos, status, created_at")
         .order("created_at", { ascending: false });
       byState = error ? "err" : "ok";
       if (!error) backyard = rows || [];
@@ -1171,6 +1171,7 @@ window.GWHome = (function () {
             </div>
             ${byPhotoBox(p)}
             <p class="mt-1.5 truncate text-xs text-slate-600 dark:text-slate-300">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
+            ${p.contact_name ? `<p class="truncate text-xs text-slate-600 dark:text-slate-300">${esc(t("widgets.backyard.contactLine", { name: p.contact_name }))}</p>` : ""}
             ${p.poster_name ? `<p class="truncate text-[11px] text-slate-400">${esc(t("widgets.backyard.by", { name: p.poster_name }))}</p>` : ""}
           </div>`,
         )
@@ -1214,6 +1215,8 @@ window.GWHome = (function () {
             <p class="text-xs text-slate-400">${esc(t("widgets.backyard.photosHint"))}</p></div>
           <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.company"))}</span>
             <select name="company_id" required class="${cls.input}"><option value="">${esc(t("widgets.backyard.chooseCompany"))}</option>${comps.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></label>
+          <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.contact"))}</span>
+            <input name="contact_name" required maxlength="80" placeholder="${esc(t("widgets.backyard.contactPlaceholder"))}" class="${cls.input}"></label>
           <p class="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">${icon("info", "mt-0.5 size-3.5 shrink-0")}${esc(t("widgets.backyard.needsApproval"))}</p>
           <div class="flex justify-end gap-2 pt-1">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("settings.cancel"))}</button>
@@ -1231,6 +1234,7 @@ window.GWHome = (function () {
                 <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
                 <p class="truncate text-sm font-semibold">${esc(p.item_name)}</p>
                 <p class="truncate text-xs text-slate-500">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
+                ${p.contact_name ? `<p class="truncate text-xs text-slate-500">${esc(t("widgets.backyard.contactLine", { name: p.contact_name }))}</p>` : ""}
                 <span class="mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${p.status === "rejected" ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"}">${esc(t(p.status === "rejected" ? "widgets.backyard.rejected" : "widgets.backyard.waiting"))}</span>
               </div>
               <button type="button" data-by-withdraw="${p.id}" aria-label="${esc(t("widgets.backyard.withdraw"))}" title="${esc(t("widgets.backyard.withdraw"))}" class="self-start rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-white/10">${icon("trash-2", "size-4")}</button>
@@ -1242,10 +1246,10 @@ window.GWHome = (function () {
       let keep = null; // 切换分页时保留已填的内容
       const paint = () => {
         const f = $("form", root2);
-        if (f) keep = { category: f.category.value, item_name: f.item_name.value, company_id: f.company_id.value };
+        if (f) keep = { category: f.category.value, item_name: f.item_name.value, company_id: f.company_id.value, contact_name: f.contact_name.value };
         root2.innerHTML = `<div class="mb-4 flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">${tabBtn("add", t("widgets.backyard.addNew"))}${tabBtn("pending", t("widgets.backyard.pending"), byMinePending().length)}</div>${tab === "add" ? addHtml() : pendingHtml()}`;
         const nf = $("form", root2);
-        if (nf && keep) ["category", "item_name", "company_id"].forEach((k) => keep[k] != null && (nf[k].value = keep[k]));
+        if (nf && keep) ["category", "item_name", "company_id", "contact_name"].forEach((k) => keep[k] != null && (nf[k].value = keep[k]));
         if (nf && !keep && comps.length === 1) nf.company_id.value = comps[0].id;
         bind();
         refreshIcons();
@@ -1303,12 +1307,14 @@ window.GWHome = (function () {
           if (!photos.length) return err("widgets.backyard.needPhoto");
           const comp = comps.find((x) => x.id === f.company_id.value);
           if (!comp) return err("widgets.backyard.needCompany");
+          const contact = f.contact_name.value.trim();
+          if (!contact) return err("widgets.backyard.needContact");
           const sub = $("button[type=submit]", f);
           sub.disabled = true;
           const { data: row, error } = await GW.sb
             .from("gw_backyard_posts")
-            .insert({ user_id: profile.id, poster_name: profile.full_name || null, category: f.category.value, item_name: item, company_id: comp.id, company_name: comp.name, photos, status: "pending" })
-            .select("id, user_id, poster_name, category, item_name, company_id, company_name, photos, status, created_at")
+            .insert({ user_id: profile.id, poster_name: profile.full_name || null, category: f.category.value, item_name: item, company_id: comp.id, company_name: comp.name, contact_name: contact, photos, status: "pending" })
+            .select("id, user_id, poster_name, category, item_name, company_id, company_name, contact_name, photos, status, created_at")
             .single();
           sub.disabled = false;
           if (error) return err(/gw_backyard_posts|schema cache/i.test(error.message || "") ? "widgets.backyard.needsDb" : "widgets.backyard.failed");
@@ -1349,6 +1355,7 @@ window.GWHome = (function () {
                     <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
                     <p class="text-sm font-semibold">${esc(p.item_name)}</p>
                     <p class="text-xs text-slate-500">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
+                    ${p.contact_name ? `<p class="text-xs text-slate-500">${esc(t("widgets.backyard.contactLine", { name: p.contact_name }))}</p>` : ""}
                     <p class="text-xs text-slate-400">${esc(t("widgets.backyard.by", { name: p.poster_name || "—" }))} · ${esc(new Intl.DateTimeFormat(GW.LOCALE, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(p.created_at)))}</p>
                     <div class="mt-2 flex gap-2">
                       <button type="button" data-by-decide="${p.id}:approved" class="${btn("primary")}">${icon("check", "size-4")}${esc(t("widgets.backyard.approve"))}</button>

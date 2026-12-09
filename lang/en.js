@@ -617,6 +617,10 @@ window.GW_LANG["en"] = {
     "you": "you",
     "noReactions": "No reactions yet.",
     "backyard": {
+      "contact": "HQ contact person",
+      "contactPlaceholder": "Name of the person to contact",
+      "contactLine": "HQ contact person: {name}",
+      "needContact": "Please key in the HQ contact person.",
       "tab": "My Backyard",
       "add": "Request a post",
       "requests": "Requests",

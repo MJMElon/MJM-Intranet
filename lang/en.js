@@ -617,6 +617,7 @@ window.GW_LANG["en"] = {
     "you": "you",
     "noReactions": "No reactions yet.",
     "backyard": {
+      "lastUpdated": "Last updated by {name} · {time}",
       "edit": "Edit post",
       "editTitle": "Edit My Backyard post",
       "markSold": "Mark as sold",

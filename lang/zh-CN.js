@@ -617,6 +617,7 @@ window.GW_LANG["zh-CN"] = {
     "you": "你",
     "noReactions": "还没有人按。",
     "backyard": {
+      "lastUpdated": "最后由 {name} 更新 · {time}",
       "edit": "修改贴文",
       "editTitle": "修改 My Backyard 贴文",
       "markSold": "标记已卖出",

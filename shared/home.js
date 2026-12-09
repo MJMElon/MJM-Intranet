@@ -1108,7 +1108,7 @@ window.GWHome = (function () {
       await GW.sb.rpc("gw_backyard_cleanup").then(() => null, () => null);
       const { data: rows, error } = await GW.sb
         .from("gw_backyard_posts")
-        .select("id, user_id, poster_name, category, item_name, company_id, company_name, contact_name, contact_user_id, photos, status, sold_at, created_at")
+        .select("id, user_id, poster_name, category, item_name, company_id, company_name, contact_name, contact_user_id, photos, status, sold_at, created_at, updated_at, updated_by_name")
         .order("created_at", { ascending: false });
       byState = error ? "err" : "ok";
       if (!error) backyard = rows || [];
@@ -1184,7 +1184,6 @@ window.GWHome = (function () {
             <div class="relative">${byPhotoBox(p)}${p.sold_at ? `<span class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-black/35"><span class="-rotate-12 rounded-lg border-2 border-white bg-rose-600 px-3 py-1 text-lg font-black tracking-widest text-white shadow-lg">${esc(t("widgets.backyard.soldBadge"))}</span></span>` : ""}</div>
             <p class="mt-1.5 truncate text-xs text-slate-600 dark:text-slate-300">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
             ${p.contact_name ? `<p class="truncate text-xs text-slate-600 dark:text-slate-300">${esc(t("widgets.backyard.contactLine", { name: p.contact_name }))}</p>` : ""}
-            ${p.poster_name ? `<p class="truncate text-[11px] text-slate-400">${esc(t("widgets.backyard.by", { name: p.poster_name }))}</p>` : ""}
             ${p.sold_at ? `<p class="mt-1 truncate text-[11px] font-medium text-rose-600 dark:text-rose-400">${esc(bySoldLeft(p))}</p>` : ""}
             ${
               byCanEdit(p)
@@ -1243,6 +1242,7 @@ window.GWHome = (function () {
               <input id="gw-by-contact" name="contact_name" autocomplete="off" maxlength="80" placeholder="${esc(t("widgets.backyard.contactPlaceholder"))}" class="${cls.input} pl-9"></div>
             <div data-contact-list class="absolute inset-x-0 top-full z-10 mt-1 hidden max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900"></div>
           </div>
+          ${post ? `<p class="flex items-center gap-1.5 text-xs text-slate-500">${icon("history", "size-3.5 shrink-0")}${esc(t("widgets.backyard.lastUpdated", { name: post.updated_by_name || post.poster_name || "—", time: new Intl.DateTimeFormat(GW.LOCALE, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(post.updated_at || post.created_at)) }))}</p>` : ""}
           ${post ? "" : `<p class="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">${icon("info", "mt-0.5 size-3.5 shrink-0")}${esc(t("widgets.backyard.needsApproval"))}</p>`}
           <div class="flex justify-end gap-2 pt-1">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("settings.cancel"))}</button>
@@ -1385,7 +1385,7 @@ window.GWHome = (function () {
             });
             sub.disabled = false;
             if (error) return err(/gw_backyard_edit|schema cache/i.test(error.message || "") ? "widgets.backyard.needsDb" : "widgets.backyard.failed");
-            backyard = backyard.map((x) => (x.id === post.id ? { ...x, ...fields } : x));
+            backyard = backyard.map((x) => (x.id === post.id ? { ...x, ...fields, updated_at: new Date().toISOString(), updated_by_name: profile.full_name || profile.email } : x));
             bySlide.delete(post.id);
             dlg.close();
             toast(t("widgets.saved"));
@@ -1394,7 +1394,7 @@ window.GWHome = (function () {
           const { data: row, error } = await GW.sb
             .from("gw_backyard_posts")
             .insert({ user_id: profile.id, poster_name: profile.full_name || null, category: f.category.value, item_name: item, company_id: comp.id, company_name: comp.name, contact_name: contact, contact_user_id: contactId, photos, status: "pending" })
-            .select("id, user_id, poster_name, category, item_name, company_id, company_name, contact_name, contact_user_id, photos, status, sold_at, created_at")
+            .select("id, user_id, poster_name, category, item_name, company_id, company_name, contact_name, contact_user_id, photos, status, sold_at, created_at, updated_at, updated_by_name")
             .single();
           sub.disabled = false;
           if (error) return err(/gw_backyard_posts|schema cache/i.test(error.message || "") ? "widgets.backyard.needsDb" : "widgets.backyard.failed");
@@ -1416,7 +1416,7 @@ window.GWHome = (function () {
       if (sold && !(await confirmDialog(t("widgets.backyard.markSold"), t("widgets.backyard.soldBody", { item: p.item_name }), t("widgets.backyard.markSold"), t("settings.cancel")))) return;
       const { data: at, error } = await GW.sb.rpc("gw_backyard_mark_sold", { p_id: id, p_sold: !!sold });
       if (error) return toast(t(/gw_backyard_mark_sold|schema cache/i.test(error.message || "") ? "widgets.backyard.needsDb" : "widgets.backyard.failed"));
-      backyard = backyard.map((x) => (x.id === id ? { ...x, sold_at: sold ? at || new Date().toISOString() : null } : x));
+      backyard = backyard.map((x) => (x.id === id ? { ...x, sold_at: sold ? at || new Date().toISOString() : null, updated_at: new Date().toISOString(), updated_by_name: profile.full_name || profile.email } : x));
       draw();
     }
     // 删除 / 撤回（自己的；super_admin 任何一则）

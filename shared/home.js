@@ -991,8 +991,9 @@ window.GWHome = (function () {
           const schedIds = new Set((data.scheduled || []).map((a) => a.id));
           const when2 = (d) => new Intl.DateTimeFormat(GW.LOCALE, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(d));
           const meta = (a) => (schedIds.has(a.id) ? [t("widgets.postScheduledBadge", { time: when2(a.starts_at) }), until(a.ends_at)] : [when(a.starts_at), a.author, until(a.ends_at)]).filter(Boolean).join(" · ");
+          if (byOn && boardTab === "backyard") return backyardBody();
           return `<div class="${allNotices().length ? "mb-2" : ""} flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-100">${icon("megaphone", "size-4 text-brand-600 dark:text-brand-400")}${esc(t("widgets.types.announcements"))}</div>
+              ${byOn ? boardTabs() : `<div class="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-100">${icon("megaphone", "size-4 text-brand-600 dark:text-brand-400")}${esc(t("widgets.types.announcements"))}</div>`}
               ${canPost && !readOnly && !editing ? `<button type="button" data-post class="no-drag flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">${icon("plus", "size-3.5")}${esc(t("widgets.post"))}</button>` : ""}
             </div>
             ${
@@ -1080,12 +1081,310 @@ window.GWHome = (function () {
     // Notice Board：固定在最上面、占满整行；区块版拖拉下缘调高度（高度记在这个小工具的 config.height）
     // 公告栏上的全部公告：现在看得到的 + 排好时间还没到的（只有能发公告的人有）
     const allNotices = () => [...data.announcements, ...(data.scheduled || [])];
+
+    /* ---- My Backyard：Notice Board 的第二个分页
+       任何人都可以申请贴「Things for sale」（东西名称、最多 4 张照片、哪家 Company）；super_admin 批准后才给大家看。
+       还没批准的（Pending post）只有申请人自己看得到（super_admin 在「Requests」里审核）。 */
+    const byOn = !readOnly && !!(opts && opts.sections);
+    let boardTab = "notice"; // "notice" | "backyard"
+    let backyard = [];
+    let byState = "idle"; // idle | loading | ok | err
+    const bySlide = new Map(); // 每则贴文现在显示第几张照片
+    const BY_CATS = ["for_sale"];
+    const byLive = () => backyard.filter((p) => p.status === "approved");
+    const byMinePending = () => backyard.filter((p) => p.user_id === profile.id && p.status !== "approved");
+    const byRequests = () => (isSuper ? backyard.filter((p) => p.status === "pending") : []);
+    async function loadBackyard() {
+      if (!byOn || byState === "loading") return;
+      byState = "loading";
+      const { data: rows, error } = await GW.sb
+        .from("gw_backyard_posts")
+        .select("id, user_id, poster_name, category, item_name, company_id, company_name, photos, status, created_at")
+        .order("created_at", { ascending: false });
+      byState = error ? "err" : "ok";
+      if (!error) backyard = rows || [];
+      draw();
+    }
+    if (byOn) setTimeout(loadBackyard, 0);
+    // 可以选的 Company：super_admin 全部；其他人是自己被分到的（一家都没有就全部）
+    function byCompanies() {
+      const all = (S && S.companies) || [];
+      if (isSuper) return all;
+      const mine = new Set(((S && S.memberCompanies) || []).map((x) => x.company_id));
+      const list = all.filter((c) => mine.has(c.id));
+      return list.length ? list : all;
+    }
+    const boardTabs = () => {
+      const tab = (k, ic, label) =>
+        `<button type="button" data-board-tab="${k}" class="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition sm:px-3 ${boardTab === k ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"}">${icon(ic, "hidden size-3.5 sm:block")}${esc(label)}</button>`;
+      return `<div class="no-drag flex min-w-0 items-center gap-0.5 rounded-full bg-slate-900/5 p-0.5 dark:bg-white/10">${tab("notice", "megaphone", t("widgets.types.announcements"))}${tab("backyard", "store", t("widgets.backyard.tab"))}</div>`;
+    };
+    // 一张照片 + ‹ › 切换
+    function byPhotoBox(p, big) {
+      const ph = (p.photos || []).filter(Boolean);
+      const i = Math.min(bySlide.get(p.id) || 0, Math.max(ph.length - 1, 0));
+      const arrow = (dir, ic, side) =>
+        `<button type="button" data-by-slide="${p.id}:${dir}" aria-label="${esc(t(dir < 0 ? "widgets.backyard.prev" : "widgets.backyard.next"))}" class="absolute top-1/2 ${side} flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65">${icon(ic, "size-4")}</button>`;
+      return `<div data-by-photo="${p.id}" class="relative ${big ? "aspect-[4/3]" : "aspect-[4/3]"} overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800">
+        ${ph.length ? `<img data-by-img src="${esc(ph[i])}" alt="${esc(p.item_name)}" loading="lazy" class="size-full object-cover">` : `<div class="flex size-full items-center justify-center text-slate-400">${icon("image-off", "size-8")}</div>`}
+        ${ph.length > 1 ? `${arrow(-1, "chevron-left", "left-1.5")}${arrow(1, "chevron-right", "right-1.5")}<span data-by-count class="absolute right-1.5 bottom-1.5 rounded-full bg-black/50 px-1.5 py-0.5 text-[10px] font-semibold text-white">${i + 1}/${ph.length}</span>` : ""}
+      </div>`;
+    }
+    function bySlideTo(id, dir) {
+      const p = backyard.find((x) => x.id === id);
+      if (!p) return;
+      const ph = (p.photos || []).filter(Boolean);
+      if (ph.length < 2) return;
+      const i = ((bySlide.get(id) || 0) + dir + ph.length) % ph.length;
+      bySlide.set(id, i);
+      // 只换那张照片（不整页重画）；弹窗里的也一起换
+      document.querySelectorAll(`[data-by-photo="${id}"]`).forEach((box) => {
+        const img = box.querySelector("[data-by-img]");
+        if (img) img.src = ph[i];
+        const c = box.querySelector("[data-by-count]");
+        if (c) c.textContent = `${i + 1}/${ph.length}`;
+      });
+    }
+    const byCatLabel = (c) => t("widgets.backyard.cat." + (BY_CATS.includes(c) ? c : "for_sale"));
+    function backyardBody() {
+      const live = byLive();
+      const reqs = byRequests().length;
+      const head = `<div class="mb-2 flex items-center justify-between gap-2">
+          ${boardTabs()}
+          <span class="flex shrink-0 items-center gap-1.5">
+            ${isSuper ? `<button type="button" data-by-review title="${esc(t("widgets.backyard.requests"))}" aria-label="${esc(t("widgets.backyard.requests"))}" class="no-drag relative flex items-center gap-1 rounded-full border border-slate-300 bg-white/70 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-white dark:border-slate-600 dark:bg-white/5 dark:text-slate-200">${icon("inbox", "size-3.5")}<span class="hidden sm:inline">${esc(t("widgets.backyard.requests"))}</span>${reqs ? `<span class="ml-0.5 rounded-full bg-rose-500 px-1.5 text-[10px] text-white">${reqs}</span>` : ""}</button>` : ""}
+            <button type="button" data-by-add aria-label="${esc(t("widgets.backyard.add"))}" title="${esc(t("widgets.backyard.add"))}" class="no-drag flex size-7 items-center justify-center rounded-full bg-slate-900 text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">${icon("plus", "size-4")}</button>
+          </span>
+        </div>`;
+      if (byState !== "ok")
+        return `${head}<p class="py-6 text-center text-sm text-slate-400">${esc(t(byState === "err" ? "widgets.backyard.loadFailed" : "widgets.backyard.loading"))}</p>`;
+      if (!live.length) return `${head}<div class="py-6 text-center text-sm text-slate-400">${icon("store", "mx-auto mb-2 size-7")}<p>${esc(t("widgets.backyard.empty"))}</p></div>`;
+      return `${head}<div class="no-drag -mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-1">${live
+        .map(
+          (p) => `<div class="w-60 shrink-0 snap-start rounded-2xl bg-white/60 p-2.5 dark:bg-white/5">
+            <div class="mb-1.5 flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
+                <p class="truncate text-sm font-semibold text-slate-900 dark:text-white" title="${esc(p.item_name)}">${esc(p.item_name)}</p>
+              </div>
+              ${p.user_id === profile.id || isSuper ? `<button type="button" data-by-del="${p.id}" aria-label="${esc(t("widgets.backyard.delete"))}" title="${esc(t("widgets.backyard.delete"))}" class="shrink-0 rounded p-1 text-slate-400 hover:bg-white hover:text-red-600 dark:hover:bg-white/10">${icon("trash-2", "size-3.5")}</button>` : ""}
+            </div>
+            ${byPhotoBox(p)}
+            <p class="mt-1.5 truncate text-xs text-slate-600 dark:text-slate-300">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
+            ${p.poster_name ? `<p class="truncate text-[11px] text-slate-400">${esc(t("widgets.backyard.by", { name: p.poster_name }))}</p>` : ""}
+          </div>`,
+        )
+        .join("")}</div>`;
+    }
+    // 手机照片常常超过 2 MB：先缩到长边 1600px 的 JPEG
+    async function shrinkPhoto(file) {
+      try {
+        const bmp = await createImageBitmap(file);
+        const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(bmp.width * k);
+        c.height = Math.round(bmp.height * k);
+        c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+        const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.82));
+        return blob && blob.size <= 2 * 1024 * 1024 ? blob : null;
+      } catch {
+        return file.size <= 2 * 1024 * 1024 && /^image\/(jpeg|png|webp|gif)$/.test(file.type) ? file : null;
+      }
+    }
+    // 「+」：两个分页 —— Add new（申请贴文）/ Pending post（自己还没批准的）
+    function backyardDialog(startTab) {
+      let tab = startTab || "add";
+      let photos = [];
+      let busy = false;
+      const comps = byCompanies();
+      const dlg = modal(t("widgets.backyard.tab"), `<div data-by-dlg></div>`, { guard: () => photos.length > 0 && tab === "add" });
+      const tabBtn = (k, label, n) =>
+        `<button type="button" data-dlg-tab="${k}" class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-white"}">${esc(label)}${n ? `<span class="rounded-full bg-amber-500 px-1.5 text-[10px] text-white">${n}</span>` : ""}</button>`;
+      const photosHtml = () =>
+        `${photos.map((u, i) => `<span class="relative size-16 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700"><img src="${esc(u)}" alt="" class="size-full object-cover"><button type="button" data-rm-photo="${i}" aria-label="${esc(t("widgets.backyard.removePhoto"))}" class="absolute top-0.5 right-0.5 flex size-5 items-center justify-center rounded-full bg-black/60 text-white">${icon("x", "size-3")}</button></span>`).join("")}
+         ${photos.length < 4 ? `<label class="flex size-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-slate-300 text-[10px] text-slate-500 hover:border-brand-500 hover:text-brand-600 dark:border-slate-600">${icon(busy ? "loader-circle" : "image-plus", `size-5 ${busy ? "animate-spin" : ""}`)}${esc(t("widgets.backyard.addPhoto"))}<input data-by-files type="file" accept="image/*" multiple class="hidden" ${busy ? "disabled" : ""}></label>` : ""}`;
+      const addHtml = () => `<form class="space-y-3">
+          <div data-err></div>
+          <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.category"))}</span>
+            <select name="category" class="${cls.input}">${BY_CATS.map((c) => `<option value="${c}">${esc(byCatLabel(c))}</option>`).join("")}</select></label>
+          <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.itemName"))}</span>
+            <input name="item_name" required maxlength="120" placeholder="${esc(t("widgets.backyard.itemPlaceholder"))}" class="${cls.input}"></label>
+          <div class="space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.photos"))}</span>
+            <div data-by-photos class="flex flex-wrap gap-2">${photosHtml()}</div>
+            <p class="text-xs text-slate-400">${esc(t("widgets.backyard.photosHint"))}</p></div>
+          <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.company"))}</span>
+            <select name="company_id" required class="${cls.input}"><option value="">${esc(t("widgets.backyard.chooseCompany"))}</option>${comps.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></label>
+          <p class="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">${icon("info", "mt-0.5 size-3.5 shrink-0")}${esc(t("widgets.backyard.needsApproval"))}</p>
+          <div class="flex justify-end gap-2 pt-1">
+            <button type="button" data-cancel class="${btn("secondary")}">${esc(t("settings.cancel"))}</button>
+            <button type="submit" class="${btn("primary")}">${esc(t("widgets.backyard.request"))}</button>
+          </div>
+        </form>`;
+      const pendingHtml = () => {
+        const mine = byMinePending();
+        if (!mine.length) return `<p class="py-8 text-center text-sm text-slate-400">${esc(t("widgets.backyard.noPending"))}</p>`;
+        return `<ul class="space-y-2">${mine
+          .map(
+            (p) => `<li class="flex gap-3 rounded-xl border border-slate-200 p-2.5 dark:border-slate-800">
+              <div class="w-28 shrink-0">${byPhotoBox(p)}</div>
+              <div class="min-w-0 flex-1">
+                <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
+                <p class="truncate text-sm font-semibold">${esc(p.item_name)}</p>
+                <p class="truncate text-xs text-slate-500">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
+                <span class="mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${p.status === "rejected" ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"}">${esc(t(p.status === "rejected" ? "widgets.backyard.rejected" : "widgets.backyard.waiting"))}</span>
+              </div>
+              <button type="button" data-by-withdraw="${p.id}" aria-label="${esc(t("widgets.backyard.withdraw"))}" title="${esc(t("widgets.backyard.withdraw"))}" class="self-start rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-white/10">${icon("trash-2", "size-4")}</button>
+            </li>`,
+          )
+          .join("")}</ul>`;
+      };
+      const root2 = $("[data-by-dlg]", dlg.el);
+      let keep = null; // 切换分页时保留已填的内容
+      const paint = () => {
+        const f = $("form", root2);
+        if (f) keep = { category: f.category.value, item_name: f.item_name.value, company_id: f.company_id.value };
+        root2.innerHTML = `<div class="mb-4 flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">${tabBtn("add", t("widgets.backyard.addNew"))}${tabBtn("pending", t("widgets.backyard.pending"), byMinePending().length)}</div>${tab === "add" ? addHtml() : pendingHtml()}`;
+        const nf = $("form", root2);
+        if (nf && keep) ["category", "item_name", "company_id"].forEach((k) => keep[k] != null && (nf[k].value = keep[k]));
+        if (nf && !keep && comps.length === 1) nf.company_id.value = comps[0].id;
+        bind();
+        refreshIcons();
+      };
+      const paintPhotos = () => {
+        const box = $("[data-by-photos]", root2);
+        if (!box) return;
+        box.innerHTML = photosHtml();
+        bindPhotos();
+        refreshIcons();
+      };
+      const bindPhotos = () => {
+        $$("[data-rm-photo]", root2).forEach((b) => (b.onclick = () => (photos.splice(Number(b.dataset.rmPhoto), 1), paintPhotos())));
+        const inp = $("[data-by-files]", root2);
+        if (inp)
+          inp.onchange = async (e) => {
+            const files = [...e.target.files].slice(0, 4 - photos.length);
+            if (!files.length) return;
+            busy = true;
+            paintPhotos();
+            for (const file of files) {
+              const blob = await shrinkPhoto(file);
+              if (!blob) {
+                toast(t("widgets.backyard.photoBad"));
+                continue;
+              }
+              const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : blob.type === "image/gif" ? "gif" : "jpg";
+              const path = `${data.profile.id}/${crypto.randomUUID()}.${ext}`;
+              const up = await sb.storage.from("link-icons").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: false });
+              if (up.error) {
+                toast(t("widgets.backyard.photoFailed"));
+                continue;
+              }
+              if (photos.length < 4) photos.push(sb.storage.from("link-icons").getPublicUrl(path).data.publicUrl);
+            }
+            busy = false;
+            paintPhotos();
+          };
+      };
+      const bind = () => {
+        $$("[data-dlg-tab]", root2).forEach((b) => (b.onclick = () => ((tab = b.dataset.dlgTab), paint())));
+        $$("[data-by-withdraw]", root2).forEach((b) => (b.onclick = async () => (await backyardDelete(b.dataset.byWithdraw, true)) && paint()));
+        $$("[data-by-slide]", root2).forEach((b) => (b.onclick = () => bySlideTo(...b.dataset.bySlide.split(":").map((v, i) => (i ? Number(v) : v)))));
+        const c = $("[data-cancel]", root2);
+        if (c) c.onclick = dlg.close;
+        bindPhotos();
+        const f = $("form", root2);
+        if (!f) return;
+        f.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const err = (k) => ($("[data-err]", root2).innerHTML = GW.alertBox(t(k)));
+          if (busy) return err("widgets.backyard.waitUpload");
+          const item = f.item_name.value.trim();
+          if (!item) return err("widgets.backyard.needItem");
+          if (!photos.length) return err("widgets.backyard.needPhoto");
+          const comp = comps.find((x) => x.id === f.company_id.value);
+          if (!comp) return err("widgets.backyard.needCompany");
+          const sub = $("button[type=submit]", f);
+          sub.disabled = true;
+          const { data: row, error } = await GW.sb
+            .from("gw_backyard_posts")
+            .insert({ user_id: profile.id, poster_name: profile.full_name || null, category: f.category.value, item_name: item, company_id: comp.id, company_name: comp.name, photos, status: "pending" })
+            .select("id, user_id, poster_name, category, item_name, company_id, company_name, photos, status, created_at")
+            .single();
+          sub.disabled = false;
+          if (error) return err(/gw_backyard_posts|schema cache/i.test(error.message || "") ? "widgets.backyard.needsDb" : "widgets.backyard.failed");
+          backyard = [row, ...backyard];
+          photos = [];
+          keep = null;
+          toast(t("widgets.backyard.sent"));
+          tab = "pending";
+          paint();
+          draw();
+        });
+      };
+      paint();
+    }
+    // 删除 / 撤回（自己的；super_admin 任何一则）
+    async function backyardDelete(id, withdraw) {
+      const p = backyard.find((x) => x.id === id);
+      if (!p) return false;
+      if (!(await confirmDialog(t(withdraw ? "widgets.backyard.withdraw" : "widgets.backyard.delete"), t("widgets.backyard.deleteBody", { item: p.item_name }), t("widgets.delete"), t("settings.cancel")))) return false;
+      const { error } = await GW.sb.from("gw_backyard_posts").delete().eq("id", id);
+      if (error) return toast(t("widgets.backyard.failed")), false;
+      backyard = backyard.filter((x) => x.id !== id);
+      draw();
+      return true;
+    }
+    // super_admin：审核申请（批准 = 贴到 My Backyard；拒绝 = 申请人会在 Pending post 看到「Not approved」）
+    function backyardReview() {
+      const dlg = modal(t("widgets.backyard.reviewTitle"), `<div data-by-review-list></div>`, { wide: true });
+      const box = $("[data-by-review-list]", dlg.el);
+      const paint = () => {
+        const reqs = byRequests();
+        box.innerHTML = reqs.length
+          ? `<ul class="space-y-3">${reqs
+              .map(
+                (p) => `<li class="flex flex-col gap-3 rounded-xl border border-slate-200 p-3 sm:flex-row dark:border-slate-800">
+                  <div class="sm:w-48 sm:shrink-0">${byPhotoBox(p)}</div>
+                  <div class="min-w-0 flex-1">
+                    <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
+                    <p class="text-sm font-semibold">${esc(p.item_name)}</p>
+                    <p class="text-xs text-slate-500">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
+                    <p class="text-xs text-slate-400">${esc(t("widgets.backyard.by", { name: p.poster_name || "—" }))} · ${esc(new Intl.DateTimeFormat(GW.LOCALE, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(p.created_at)))}</p>
+                    <div class="mt-2 flex gap-2">
+                      <button type="button" data-by-decide="${p.id}:approved" class="${btn("primary")}">${icon("check", "size-4")}${esc(t("widgets.backyard.approve"))}</button>
+                      <button type="button" data-by-decide="${p.id}:rejected" class="${btn("secondary")}">${icon("x", "size-4")}${esc(t("widgets.backyard.reject"))}</button>
+                    </div>
+                  </div>
+                </li>`,
+              )
+              .join("")}</ul>`
+          : `<p class="py-8 text-center text-sm text-slate-400">${esc(t("widgets.backyard.noRequests"))}</p>`;
+        $$("[data-by-slide]", box).forEach((b) => (b.onclick = () => bySlideTo(...b.dataset.bySlide.split(":").map((v, i) => (i ? Number(v) : v)))));
+        $$("[data-by-decide]", box).forEach(
+          (b) =>
+            (b.onclick = async () => {
+              const [id, status] = b.dataset.byDecide.split(":");
+              b.disabled = true;
+              const { error } = await GW.sb.from("gw_backyard_posts").update({ status, reviewed_by: profile.id, reviewed_at: new Date().toISOString() }).eq("id", id);
+              if (error) return (b.disabled = false), toast(t("widgets.backyard.failed"));
+              backyard = backyard.map((x) => (x.id === id ? { ...x, status } : x));
+              toast(t(status === "approved" ? "widgets.backyard.approved" : "widgets.backyard.rejectedToast"));
+              paint();
+              draw();
+            }),
+        );
+        refreshIcons();
+      };
+      paint();
+    }
     // 没有公告：一般人不显示整个 Notice Board；能发公告的人只显示标题列 +「+ Post」（不占高度）
     function boardHtml() {
       const w = board();
       if (!w) return "";
-      const empty = !allNotices().length;
-      if (empty && !(canPost && !readOnly)) return "";
+      const onBy = byOn && boardTab === "backyard";
+      // My Backyard 分页：高度跟着内容
+      const empty = onBy || !allNotices().length;
+      if (!onBy && empty && !(canPost && !readOnly) && !byOn) return "";
       const h = Number(w.config && w.config.height);
       const sized = sectionsOn && h > 0 && !empty;
       return `<div data-kind="widget" data-id="${w.id}" class="gw-pinned relative ${sectionsOn ? "mx-2 mb-2" : "mb-4"} ${sized || empty ? "" : w.size === "large" ? "h-[22rem]" : "h-[13rem]"}" ${sized ? `style="height:${Math.round(h)}px"` : ""}>
@@ -5990,6 +6289,11 @@ window.GWHome = (function () {
       if (d.removeFolder) return deleteFolder(d.removeFolder);
       if (d.resize) return resizeWidget(d.resize);
       if ("post" in d) return postNotice();
+      if (d.boardTab) return boardTab === d.boardTab ? null : ((boardTab = d.boardTab), boardTab === "backyard" && byState !== "loading" && loadBackyard(), draw());
+      if ("byAdd" in d) return backyardDialog();
+      if ("byReview" in d) return backyardReview();
+      if (d.bySlide) return bySlideTo(d.bySlide.split(":")[0], Number(d.bySlide.split(":")[1]));
+      if (d.byDel) return backyardDelete(d.byDel);
       if (d.aiSuggest) return aiAsk(d.aiSuggest);
       if (d.aiDl) return aiDownload(d.aiDl);
       if ("aiClear" in d) return ((aiMsgs = []), aiSave(), draw());

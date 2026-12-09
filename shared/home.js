@@ -1091,6 +1091,7 @@ window.GWHome = (function () {
     let byState = "idle"; // idle | loading | ok | err
     const bySlide = new Map(); // 每则贴文现在显示第几张照片
     const BY_CATS = ["for_sale"];
+    const BY_NAME_MAX = 60; // 物品名称最多几个字（卡片上要整个看得到）
     const byLive = () => backyard.filter((p) => p.status === "approved");
     const byMinePending = () => backyard.filter((p) => p.user_id === profile.id && p.status !== "approved");
     const byApprover = isSuper || !!(profile.can && profile.can.can_approve_backyard);
@@ -1174,7 +1175,7 @@ window.GWHome = (function () {
             <div class="mb-1.5 flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
-                <p class="truncate text-sm font-semibold text-slate-900 dark:text-white" title="${esc(p.item_name)}">${esc(p.item_name)}</p>
+                <p class="text-sm leading-snug font-semibold break-words text-slate-900 dark:text-white">${esc(p.item_name)}</p>
               </div>
               <span class="flex shrink-0 items-start">
                 ${byCanEdit(p) ? `<button type="button" data-by-edit="${p.id}" aria-label="${esc(t("widgets.backyard.edit"))}" title="${esc(t("widgets.backyard.edit"))}" class="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700 dark:hover:bg-white/10">${icon("pencil", "size-3.5")}</button>` : ""}
@@ -1230,7 +1231,8 @@ window.GWHome = (function () {
           <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.category"))}</span>
             <select name="category" class="${cls.input}">${BY_CATS.map((c) => `<option value="${c}">${esc(byCatLabel(c))}</option>`).join("")}</select></label>
           <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.itemName"))}</span>
-            <input name="item_name" required maxlength="120" placeholder="${esc(t("widgets.backyard.itemPlaceholder"))}" class="${cls.input}"></label>
+            <input name="item_name" required maxlength="${BY_NAME_MAX}" placeholder="${esc(t("widgets.backyard.itemPlaceholder"))}" class="${cls.input}">
+            <span data-name-count class="block text-right text-[11px] text-slate-400"></span></label>
           <div class="space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.photos"))}</span>
             <div data-by-photos class="flex flex-wrap gap-2">${photosHtml()}</div>
             <p class="text-xs text-slate-400">${esc(t("widgets.backyard.photosHint"))}</p></div>
@@ -1258,7 +1260,7 @@ window.GWHome = (function () {
               <div class="w-28 shrink-0">${byPhotoBox(p)}</div>
               <div class="min-w-0 flex-1">
                 <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
-                <p class="truncate text-sm font-semibold">${esc(p.item_name)}</p>
+                <p class="text-sm leading-snug font-semibold break-words">${esc(p.item_name)}</p>
                 <p class="truncate text-xs text-slate-500">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
                 ${p.contact_name ? `<p class="truncate text-xs text-slate-500">${esc(t("widgets.backyard.contactLine", { name: p.contact_name }))}</p>` : ""}
                 <span class="mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${p.status === "rejected" ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"}">${esc(t(p.status === "rejected" ? "widgets.backyard.rejected" : "widgets.backyard.waiting"))}</span>
@@ -1329,6 +1331,11 @@ window.GWHome = (function () {
         bindPhotos();
         const f = $("form", root2);
         if (!f) return;
+        // 物品名称：显示已打几个字 / 最多几个
+        const cnt = $("[data-name-count]", root2);
+        const showCount = () => cnt && (cnt.textContent = `${f.item_name.value.length}/${BY_NAME_MAX}`);
+        f.item_name.addEventListener("input", showCount);
+        showCount();
         // HQ contact person：打字搜寻用户名单，一定要从名单挑一个
         const list = $("[data-contact-list]", root2);
         let timer = null;
@@ -1443,7 +1450,7 @@ window.GWHome = (function () {
                   <div class="sm:w-48 sm:shrink-0">${byPhotoBox(p)}</div>
                   <div class="min-w-0 flex-1">
                     <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
-                    <p class="text-sm font-semibold">${esc(p.item_name)}</p>
+                    <p class="text-sm font-semibold break-words">${esc(p.item_name)}</p>
                     <p class="text-xs text-slate-500">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>
                     ${p.contact_name ? `<p class="text-xs text-slate-500">${esc(t("widgets.backyard.contactLine", { name: p.contact_name }))}</p>` : ""}
                     <p class="text-xs text-slate-400">${esc(t("widgets.backyard.by", { name: p.poster_name || "—" }))} · ${esc(new Intl.DateTimeFormat(GW.LOCALE, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(p.created_at)))}</p>

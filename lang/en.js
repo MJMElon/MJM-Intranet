@@ -122,6 +122,8 @@ window.GW_LANG["en"] = {
     "transferPending": "Waiting for {name} to accept ownership.",
     "transferAsked": "Request sent. {name} needs to accept it on their home page.",
     "sharePeople": "Share with people",
+    "shareViaBiz": "Through {biz} · {role}",
+    "removeHomeLeave": "You will also be unshared from {names}: the folder leaves your home screen and only its owner can share it with you again.",
     "shareBizNone": "Not shared with a business",
     "shareBizChange": "Change",
     "shareBizTitle": "Share with a whole business",

@@ -5685,14 +5685,17 @@ window.GWHome = (function () {
       return list.length ? list.join(", ") : t("home.shareBizNone");
     }
     async function sharePicker(f, onTag) {
-      const cand = await sb.rpc("gw_folder_share_candidates");
+      // 分享给 Business 的：那个 Business 的人都有（打勾、不能取消，写着从哪个 Business 来）；资料库还没有新函数就用旧的名单
+      let cand = await sb.rpc("gw_folder_share_people", { p_folder: f.id });
+      if (cand.error) cand = await sb.rpc("gw_folder_share_candidates");
       let cur = await sb.from("gw_folder_shares").select("user_id, role").eq("folder_id", f.id);
       const rolesOn = !(cur.error && /role/.test(cur.error.message || ""));
       if (!rolesOn) cur = await sb.from("gw_folder_shares").select("user_id").eq("folder_id", f.id);
       if (cand.error || cur.error) return toast(t("home.sharedNeedsDb"));
       const on = new Map((cur.data || []).map((x) => [x.user_id, x.role || "edit"]));
+      const viaBiz = new Map((cand.data || []).filter((u) => u.biz_role).map((u) => [u.id, u]));
       // 已经分享的排前面
-      const list = (cand.data || []).slice().sort((x, y) => (on.has(y.id) ? 1 : 0) - (on.has(x.id) ? 1 : 0) || (x.full_name || "").localeCompare(y.full_name || ""));
+      const list = (cand.data || []).slice().sort((x, y) => (on.has(y.id) || viaBiz.has(y.id) ? 1 : 0) - (on.has(x.id) || viaBiz.has(x.id) ? 1 : 0) || (x.full_name || "").localeCompare(y.full_name || ""));
       const roleSel = (id, role, show) => `<select data-role="${id}" aria-label="${esc(t("home.shareRole"))}" class="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 ${show ? "" : "invisible"}">
           <option value="view" ${role === "view" ? "selected" : ""}>${esc(t("home.shareRoleView"))}</option>
           <option value="edit" ${role === "edit" ? "selected" : ""}>${esc(t("home.shareRoleEdit"))}</option>
@@ -5713,11 +5716,19 @@ window.GWHome = (function () {
               ? list
                   .map(
                     (u) => `<div data-row="${esc(((u.full_name || "") + " " + (u.email || "")).toLowerCase())}" class="flex items-center gap-3 px-3 py-2 text-sm">
-                      <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                      ${
+                        viaBiz.has(u.id)
+                          ? `<span class="flex min-w-0 flex-1 items-center gap-3">
+                        <input type="checkbox" checked disabled class="size-4 accent-emerald-600">
+                        <span class="min-w-0 flex-1"><span class="block truncate font-medium">${esc(u.full_name || "")}</span><span class="block truncate text-xs text-slate-500">${esc(u.email || "")}</span></span>
+                      </span>
+                      <span class="shrink-0 rounded-lg bg-sky-50 px-2 py-1 text-xs font-medium text-sky-700 dark:bg-sky-900/30 dark:text-sky-200">${esc(t("home.shareViaBiz", { biz: u.biz_names || "", role: t(u.biz_role === "edit" ? "home.shareRoleEdit" : "home.shareRoleView") }))}</span>`
+                          : `<label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                         <input type="checkbox" data-pick="${u.id}" ${on.has(u.id) ? "checked" : ""} class="size-4 accent-emerald-600">
                         <span class="min-w-0 flex-1"><span class="block truncate font-medium">${esc(u.full_name || "")}</span><span class="block truncate text-xs text-slate-500">${esc(u.email || "")}</span></span>
                       </label>
-                      ${rolesOn ? roleSel(u.id, on.get(u.id) || "view", on.has(u.id)) : ""}
+                      ${rolesOn ? roleSel(u.id, on.get(u.id) || "view", on.has(u.id)) : ""}`
+                      }
                     </div>`,
                   )
                   .join("")
@@ -5745,7 +5756,7 @@ window.GWHome = (function () {
         };
       }
       const bz = $("[data-biz-share]", dlg.el);
-      if (bz) bz.onclick = () => folderTagDialog(f, () => (($("[data-biz-label]", dlg.el).textContent = bizShareLabel(f)), onTag && onTag()));
+      if (bz) bz.onclick = () => folderTagDialog(f, () => (dlg.close(), onTag && onTag(), sharePicker(f, onTag)));
       const q = $("[data-q]", dlg.el);
       if (q) q.addEventListener("input", () => { const v = q.value.trim().toLowerCase(); $$("[data-row]", dlg.el).forEach((r) => r.classList.toggle("hidden", !!v && !r.dataset.row.includes(v))); });
       dlg.el.addEventListener("change", (e) => {
@@ -5766,7 +5777,7 @@ window.GWHome = (function () {
           if (!ok) return;
         }
         const add = [...picked.keys()].filter((id) => !on.has(id));
-        const drop = [...on.keys()].filter((id) => !picked.has(id));
+        const drop = [...on.keys()].filter((id) => !picked.has(id) && !viaBiz.has(id));
         const changed = [...picked].filter(([id, role]) => on.has(id) && on.get(id) !== role);
         const fail = (error) => (($("[data-save]", dlg.el).disabled = false), toast(t("home.saveFailed") + (error && error.message ? " (" + error.message + ")" : "")));
         $("[data-save]", dlg.el).disabled = true;
@@ -6009,8 +6020,13 @@ window.GWHome = (function () {
       const items = rootItems();
       const inHome = boxWidgets("home");
       const own = items.filter((it) => it.kind === "folder").map((it) => folders.find((f) => f.id === it.id)).filter((f) => f && !f.shared_by && !(boxesOf(f).length && homeCopyOf(f.id) != null));
+      // 别人分享给我的文件夹：拿掉 My Home = 退出分享（要对方再分享一次才回来）
+      const leaving = items.filter((it) => it.kind === "folder").map((it) => folders.find((f) => f.id === it.id)).filter((f) => f && f.shared_by && !(boxesOf(f).length && homeCopyOf(f.id) != null));
       if (items.length || inHome.length) {
-        const body = t("home.removeHomeBody") + (own.some((f) => f.is_shared) ? " " + t("home.removeHomeShared") : "");
+        const body =
+          t("home.removeHomeBody") +
+          (own.some((f) => f.is_shared) ? " " + t("home.removeHomeShared") : "") +
+          (leaving.length ? " " + t("home.removeHomeLeave", { names: leaving.map((f) => "“" + f.name + "”").join(", ") }) : "");
         if (!(await confirmDialog(t("home.removeHomeTitle", { name: homeName() }), body, t("home.removeHomeOk"), t("home.cancel")))) return;
       }
       const me = data.profile.id;

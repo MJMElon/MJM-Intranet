@@ -122,6 +122,8 @@ window.GW_LANG["zh-CN"] = {
     "transferPending": "等 {name} 接受拥有者转移。",
     "transferAsked": "已送出请求，{name} 在首页按接受后才会转过去。",
     "sharePeople": "分享给个人",
+    "shareViaBiz": "来自 {biz} · {role}",
+    "removeHomeLeave": "你也会退出分享 {names}：文件夹会从你的主页拿掉，要拥有者再分享给你才会回来。",
     "shareBizNone": "没有分享给 Business",
     "shareBizChange": "更改",
     "shareBizTitle": "分享给整个 Business",

@@ -1109,6 +1109,10 @@
             .map((k) => `<label class="flex items-center gap-2 text-sm ${readOnly ? "" : "cursor-pointer"}"><input type="checkbox" name="${k}" ${r && r[k] ? "checked" : ""} ${dis} class="size-4 shrink-0 accent-emerald-600">${esc(tr("funcs." + k))}</label>`)
             .join("")}</div>
         </div>
+        <div class="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+          <p class="mb-2 text-xs font-bold tracking-wider text-slate-500 uppercase">${esc(tr("backyard"))}</p>
+          <label class="flex items-center gap-2 text-sm ${readOnly ? "" : "cursor-pointer"}"><input type="checkbox" name="can_approve_backyard" ${r && r.can_approve_backyard ? "checked" : ""} ${dis} class="size-4 shrink-0 accent-emerald-600">${esc(tr("funcs.can_approve_backyard"))}</label>
+        </div>
         <div data-sec="access" class="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
           <div class="mb-2 flex items-center justify-between gap-2">
             <p class="text-xs font-bold tracking-wider text-slate-500 uppercase">${esc(tr("manageAccess"))}</p>
@@ -1193,6 +1197,7 @@
           can_add_business: f.can_add_business.checked,
           can_add_company: f.can_add_company.checked,
           can_add_module: f.can_add_module.checked,
+          can_approve_backyard: f.can_approve_backyard.checked,
         };
         const put = (x) => (r ? sb.from("gw_roles").update(x).eq("id", r.id).select().single() : sb.from("gw_roles").insert(x).select().single());
         let saved = await put(row);
@@ -1207,6 +1212,12 @@
           ["can_delete_business", "can_delete_company", "can_delete_module"].forEach((k) => delete row[k]);
           saved = await put(row);
           if (!saved.error) toast(tr("deleteNeedsDb"));
+        }
+        // 资料库还没加「My Backyard 批准」这一栏（20261220120000）：先存其他的，提醒跑 SQL
+        if (saved.error && /can_approve_backyard/.test(saved.error.message || "")) {
+          delete row.can_approve_backyard;
+          saved = await put(row);
+          if (!saved.error) toast(tr("backyardNeedsDb"));
         }
         if (saved.error) return fail(saved.error);
         const id = saved.data.id;

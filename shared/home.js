@@ -1093,7 +1093,8 @@ window.GWHome = (function () {
     const BY_CATS = ["for_sale"];
     const byLive = () => backyard.filter((p) => p.status === "approved");
     const byMinePending = () => backyard.filter((p) => p.user_id === profile.id && p.status !== "approved");
-    const byRequests = () => (isSuper ? backyard.filter((p) => p.status === "pending") : []);
+    const byApprover = isSuper || !!(profile.can && profile.can.can_approve_backyard);
+    const byRequests = () => (byApprover ? backyard.filter((p) => p.status === "pending") : []);
     async function loadBackyard() {
       if (!byOn || byState === "loading") return;
       byState = "loading";
@@ -1152,7 +1153,7 @@ window.GWHome = (function () {
       const head = `<div class="mb-2 flex items-center justify-between gap-2">
           ${boardTabs()}
           <span class="flex shrink-0 items-center gap-1.5">
-            ${isSuper ? `<button type="button" data-by-review title="${esc(t("widgets.backyard.requests"))}" aria-label="${esc(t("widgets.backyard.requests"))}" class="no-drag relative flex items-center gap-1 rounded-full border border-slate-300 bg-white/70 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-white dark:border-slate-600 dark:bg-white/5 dark:text-slate-200">${icon("inbox", "size-3.5")}<span class="hidden sm:inline">${esc(t("widgets.backyard.requests"))}</span>${reqs ? `<span class="ml-0.5 rounded-full bg-rose-500 px-1.5 text-[10px] text-white">${reqs}</span>` : ""}</button>` : ""}
+            ${byApprover ? `<button type="button" data-by-review title="${esc(t("widgets.backyard.requests"))}" aria-label="${esc(t("widgets.backyard.requests"))}" class="no-drag relative flex items-center gap-1 rounded-full border border-slate-300 bg-white/70 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-white dark:border-slate-600 dark:bg-white/5 dark:text-slate-200">${icon("inbox", "size-3.5")}<span class="hidden sm:inline">${esc(t("widgets.backyard.requests"))}</span>${reqs ? `<span class="ml-0.5 rounded-full bg-rose-500 px-1.5 text-[10px] text-white">${reqs}</span>` : ""}</button>` : ""}
             <button type="button" data-by-add aria-label="${esc(t("widgets.backyard.add"))}" title="${esc(t("widgets.backyard.add"))}" class="no-drag flex size-7 items-center justify-center rounded-full bg-slate-900 text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">${icon("plus", "size-4")}</button>
           </span>
         </div>`;
@@ -1167,7 +1168,7 @@ window.GWHome = (function () {
                 <p class="text-[11px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">${esc(byCatLabel(p.category))}</p>
                 <p class="truncate text-sm font-semibold text-slate-900 dark:text-white" title="${esc(p.item_name)}">${esc(p.item_name)}</p>
               </div>
-              ${p.user_id === profile.id || isSuper ? `<button type="button" data-by-del="${p.id}" aria-label="${esc(t("widgets.backyard.delete"))}" title="${esc(t("widgets.backyard.delete"))}" class="shrink-0 rounded p-1 text-slate-400 hover:bg-white hover:text-red-600 dark:hover:bg-white/10">${icon("trash-2", "size-3.5")}</button>` : ""}
+              ${p.user_id === profile.id || byApprover ? `<button type="button" data-by-del="${p.id}" aria-label="${esc(t("widgets.backyard.delete"))}" title="${esc(t("widgets.backyard.delete"))}" class="shrink-0 rounded p-1 text-slate-400 hover:bg-white hover:text-red-600 dark:hover:bg-white/10">${icon("trash-2", "size-3.5")}</button>` : ""}
             </div>
             ${byPhotoBox(p)}
             <p class="mt-1.5 truncate text-xs text-slate-600 dark:text-slate-300">${esc(t("widgets.backyard.from", { company: p.company_name || "—" }))}</p>

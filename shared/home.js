@@ -3647,9 +3647,11 @@ window.GWHome = (function () {
       const canRename = mineF && !readOnly;
       const wrap = document.createElement("div");
       wrap.setAttribute("role", "dialog");
-      wrap.className = "fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-900/40 p-4 backdrop-blur-md sm:p-6";
+      // The whole window scrolls as one (no box scrolling inside a box): easy to swipe on a phone, and a tall
+      // folder is never cut off at the top. A short folder still sits in the middle.
+      wrap.className = "fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/40 backdrop-blur-md";
       const pill = (attr, ic, label) => `<button type="button" ${attr} class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-4 py-2 text-sm font-medium text-slate-700 shadow backdrop-blur dark:bg-slate-800/80 dark:text-slate-200">${icon(ic, "size-4")} ${esc(label)}</button>`;
-      wrap.innerHTML = `
+      wrap.innerHTML = `<div class="flex min-h-full flex-col items-center justify-center p-4 sm:p-6">
         <div class="mb-4 flex max-w-full items-center gap-2 px-4">
           <h2 data-title class="min-w-0 truncate text-3xl font-bold text-white drop-shadow outline-none select-none sm:text-4xl ${canRename ? "cursor-pointer" : ""}" ${canRename ? `title="${esc(t("home.renameHint"))}"` : ""} style="touch-action:manipulation">${esc(f.name)}</h2>
         </div>
@@ -3659,7 +3661,8 @@ window.GWHome = (function () {
           ${!mineF ? `<span title="${esc(t("home.sharedBy"))}" class="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full bg-sky-500/70 text-white shadow">${icon("users", "size-4")}</span>` : ""}
           <div data-pages></div>
           <div data-shelf-host></div>
-        </div>`;
+        </div>
+      </div>`;
       document.body.appendChild(wrap);
       refreshIcons();
       const close = () => {
@@ -5296,7 +5299,7 @@ window.GWHome = (function () {
         const tools = [canEdit ? tb("data-shelf-link", "link", t("home.shelfAddLink")) : "", canEdit ? tb("data-shelf-add", "plus", t("home.shelfAdd")) : "", canEdit && (shelves.length || !empty) ? tb("data-shelf-edit", editMode ? "check" : "pencil", editMode ? t("home.shelfDone") : t("home.shelfEdit"), editMode) : ""].join("");
         host.innerHTML = `
           ${tools ? `<div class="mb-3 flex flex-wrap items-center justify-end gap-2 ${hooks.toolsPad ? "pr-10" : ""}">${tools}</div>` : `<div class="${hooks.toolsPad ? "h-6" : "h-0"}"></div>`}
-          <div class="gw-noscroll -mx-1 max-h-[68vh] space-y-3 overflow-y-auto px-1 pb-1">
+          <div class="gw-noscroll -mx-1 space-y-3 px-1 pb-1 sm:max-h-[68vh] sm:overflow-y-auto">
             ${!shelves.length && canEdit && !empty ? `<p class="mb-3 flex items-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-900/30 dark:text-sky-200">${icon("lightbulb", "size-4 shrink-0")}${esc(t("home.shelfHint"))}</p>` : ""}
             ${shelves.length ? shelvesHtml() : ""}
             ${

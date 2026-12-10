@@ -662,7 +662,6 @@ window.GW_LANG["en"] = {
       "pending": "Pending post",
       "category": "Category",
       "itemName": "Item name",
-      "itemPlaceholder": "e.g. Office chair, Honda City 2015",
       "photos": "Photos (up to 4)",
       "photosHint": "The first photo is shown first. Big photos are shrunk automatically.",
       "addPhoto": "Add",

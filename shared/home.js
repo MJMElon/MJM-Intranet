@@ -1281,7 +1281,7 @@ ${cat === "announcement" ? `
             ${annTargets.length ? "" : `<span class="block text-xs text-red-600">${esc(t("widgets.backyard.noBusiness"))}</span>`}</label>
 ` : `
           <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.itemName"))}</span>
-            <input name="item_name" required maxlength="${BY_NAME_MAX}" placeholder="${esc(t("widgets.backyard.itemPlaceholder"))}" class="${cls.input}">
+            <input name="item_name" required maxlength="${BY_NAME_MAX}" class="${cls.input}">
             <span data-name-count class="block text-right text-[11px] text-slate-400"></span></label>
           <div class="space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.photos"))}</span>
             <div data-by-photos class="flex flex-wrap gap-2">${photosHtml()}</div>

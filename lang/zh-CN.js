@@ -662,7 +662,6 @@ window.GW_LANG["zh-CN"] = {
       "pending": "待批准",
       "category": "类别",
       "itemName": "物品名称",
-      "itemPlaceholder": "例如：办公椅、Honda City 2015",
       "photos": "照片（最多 4 张）",
       "photosHint": "第一张照片会先显示。太大的照片会自动缩小。",
       "addPhoto": "加照片",

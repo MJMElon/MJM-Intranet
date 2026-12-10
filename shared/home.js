@@ -1003,7 +1003,7 @@ window.GWHome = (function () {
           return `<div class="${rows.length || sale.length || byOn ? "mb-2" : ""} flex items-center justify-between gap-2">
               <div class="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-100">${icon("megaphone", "size-4 shrink-0 text-brand-600 dark:text-brand-400")}<span class="truncate">${esc(t("widgets.types.announcements"))}</span></div>
               <span class="flex shrink-0 items-center gap-1.5">
-                ${canPost && !readOnly && !editing ? `<button type="button" data-post class="no-drag flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">${icon("plus", "size-3.5")}${esc(t("widgets.post"))}</button>` : ""}
+                ${canPost && !readOnly && !editing && !byOn ? `<button type="button" data-post class="no-drag flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">${icon("plus", "size-3.5")}${esc(t("widgets.post"))}</button>` : ""}
                 ${byHeadBtns()}
               </span>
             </div>
@@ -1115,7 +1115,7 @@ window.GWHome = (function () {
       return ms > 36e5 ? t("widgets.backyard.soldHours", { n: Math.ceil(ms / 36e5) }) : t("widgets.backyard.soldSoon");
     };
     const byRequests = () => (byApprover ? backyard.filter((p) => p.status === "pending") : []);
-    const BY_COLS = "id, user_id, poster_name, category, item_name, message, group_id, company_id, company_name, contact_name, contact_user_id, photos, status, sold_at, starts_at, ends_at, created_at, updated_at, updated_by_name";
+    const BY_COLS = "id, user_id, poster_name, category, level, item_name, message, group_id, company_id, company_name, contact_name, contact_user_id, photos, status, sold_at, starts_at, ends_at, created_at, updated_at, updated_by_name";
     async function loadBackyard() {
       if (!byOn || byState === "loading") return;
       byState = "loading";
@@ -1186,7 +1186,7 @@ window.GWHome = (function () {
         <button type="button" data-by-add aria-label="${esc(t("widgets.backyard.add"))}" title="${esc(t("widgets.backyard.add"))}" class="no-drag flex size-7 items-center justify-center rounded-full bg-slate-900 text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">${icon("plus", "size-4")}</button>`;
     };
     // 批准了的 Announcement：跟公告排在一起（标题、内文、有照片就一张 + ‹ ›）
-    const byNoticeLi = (p) => `<li class="flex gap-2.5 rounded-xl bg-white/50 px-3 py-2 text-sm dark:bg-white/5 ${byScheduled(p) ? "border border-dashed border-slate-300 opacity-80 dark:border-slate-600" : ""}">${icon("megaphone", "mt-0.5 size-4 shrink-0 text-violet-500")}<div class="min-w-0 flex-1">
+    const byNoticeLi = (p) => `<li class="flex gap-2.5 rounded-xl px-3 py-2 text-sm ${p.level === "warning" ? "bg-amber-100/60 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200" : "bg-white/50 dark:bg-white/5"} ${byScheduled(p) ? "border border-dashed border-slate-300 opacity-80 dark:border-slate-600" : ""}">${icon(p.level === "warning" ? "triangle-alert" : "megaphone", `mt-0.5 size-4 shrink-0 ${p.level === "warning" ? "text-amber-500" : "text-violet-500"}`)}<div class="min-w-0 flex-1">
         <p class="whitespace-pre-line break-words"><span class="font-bold text-slate-900 dark:text-white">${esc(byBizName(p.group_id))} :</span> ${p.item_name ? `<span class="font-semibold">${esc(p.item_name)}</span> — ` : ""}${esc(p.message || "")}</p>
         ${(p.photos || []).length ? `<div class="no-drag mt-2 w-full max-w-[12rem]">${byPhotoBox(p)}</div>` : ""}
         <p class="mt-0.5 text-[11px] text-slate-400">${byScheduled(p) ? icon("calendar-clock", "mr-1 inline size-3 -translate-y-px") : ""}${esc([byTimeLine(p), p.company_name ? t("widgets.backyard.from", { company: p.company_name }) : "", p.contact_name ? t("widgets.backyard.contactLine", { name: p.contact_name }) : ""].filter(Boolean).join(" · "))}</p>
@@ -1249,6 +1249,16 @@ window.GWHome = (function () {
       const bizList = ((S && S.groups) || []).map((g) => ({ id: g.id, name: g.name }));
       // 批准的人改别人的公告：那个 Business 不是我的也要列出来（不能换成别的不是我的）
       if (post && post.group_id && !bizList.some((g) => g.id === post.group_id)) bizList.unshift({ id: post.group_id, name: byBizName(post.group_id) });
+      // 有权直接贴公告（Super Admin / 那家 Business 可以 Post notice）就直接贴，不用等批准；改申请时不算
+      const canDirect = (gid) => !post && !readOnly && (gid ? isSuper || bizCan(gid, "can_post_notice") : isSuper);
+      // 「Who sees it」：自己的 Business + 可以直接贴的 Business（Super Admin 多一个 Everyone）
+      const annTargets = post
+        ? bizList.map((g) => [g.id, g.name])
+        : [
+            ...(isSuper ? [["", t("widgets.postEveryone")]] : []),
+            ...[...bizList.map((g) => [g.id, g.name]), ...Object.entries(groupNames).filter(([id]) => canDirect(id))].filter(([id], i, a) => a.findIndex(([x]) => x === id) === i),
+          ];
+      let important = !!(post && post.level === "warning");
       // 改别人的贴文：那家 Company 不在我的名单里也要列出来
       if (post && post.company_id && !comps.some((c) => c.id === post.company_id)) comps.unshift({ id: post.company_id, name: post.company_name || "—" });
       const dlg = modal(post ? t("widgets.backyard.editTitle") : t("widgets.backyard.dialogTitle"), `<div data-by-dlg></div>`, { guard: () => (post ? true : tab === "add" && !!keepDirty()) });
@@ -1265,11 +1275,10 @@ window.GWHome = (function () {
           <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.category"))}</span>
             <select name="category" class="${cls.input}">${BY_CATS.map((c) => `<option value="${c}" ${c === cat ? "selected" : ""}>${esc(byCatLabel(c))}</option>`).join("")}</select></label>
 ${cat === "announcement" ? `
-          <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.message"))}</span>
-            <textarea name="message" rows="5" required maxlength="${BY_MSG_MAX}" placeholder="${esc(t("widgets.postPlaceholder"))}" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900"></textarea></label>
-          <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.business"))}</span>
-            <select name="group_id" required class="${cls.input}"><option value="">${esc(t("widgets.backyard.chooseBusiness"))}</option>${bizList.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("")}</select>
-            ${bizList.length ? "" : `<span class="block text-xs text-red-600">${esc(t("widgets.backyard.noBusiness"))}</span>`}</label>
+          <textarea name="message" rows="4" required maxlength="${BY_MSG_MAX}" aria-label="${esc(t("widgets.backyard.message"))}" placeholder="${esc(t("widgets.postPlaceholder"))}" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900"></textarea>
+          <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.postAudience"))}</span>
+            <select name="group_id" class="${cls.input}">${annTargets.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>
+            ${annTargets.length ? "" : `<span class="block text-xs text-red-600">${esc(t("widgets.backyard.noBusiness"))}</span>`}</label>
 ` : `
           <label class="block space-y-1"><span class="${cls.label}">${esc(t("widgets.backyard.itemName"))}</span>
             <input name="item_name" required maxlength="${BY_NAME_MAX}" placeholder="${esc(t("widgets.backyard.itemPlaceholder"))}" class="${cls.input}">
@@ -1290,17 +1299,16 @@ ${cat === "announcement" ? `
             <p class="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">${icon("calendar-clock", "size-4 text-brand-600 dark:text-brand-400")}${esc(t("widgets.postSchedule"))}</p>
             <div class="grid grid-cols-1 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center sm:gap-x-3 sm:gap-y-2">
               <label for="gw-by-on" class="text-xs leading-tight font-medium text-slate-500 sm:max-w-[6.5rem]">${esc(t("widgets.postOn"))}</label>
-              <input id="gw-by-on" type="datetime-local" name="starts_at" step="300" required class="${dt}">
+              <span class="flex items-center gap-1"><input id="gw-by-on" type="datetime-local" name="starts_at" step="300" required class="${dt} flex-1"><span aria-hidden="true" class="invisible h-9 shrink-0 px-2.5 text-xs font-semibold">${esc(t("widgets.postEndsClear"))}</span></span>
               <label for="gw-by-ends" class="mt-2 text-xs leading-tight font-medium text-slate-500 sm:mt-0 sm:max-w-[6.5rem]">${esc(t("widgets.postEnds"))}</label>
               <span class="flex items-center gap-1"><input id="gw-by-ends" type="datetime-local" name="ends_at" step="300" class="${dt} flex-1">
                 <button type="button" data-clear-ends title="${esc(t("widgets.postEndsClear"))}" class="h-9 shrink-0 rounded-lg px-2.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-white">${esc(t("widgets.postEndsClear"))}</button></span>
             </div>
           </div>
           ${post ? `<p class="flex items-center gap-1.5 text-xs text-slate-500">${icon("history", "size-3.5 shrink-0")}${esc(t("widgets.backyard.lastUpdated", { name: post.updated_by_name || post.poster_name || "—", time: new Intl.DateTimeFormat(GW.LOCALE, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(post.updated_at || post.created_at)) }))}</p>` : ""}
-          ${post ? "" : `<p class="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">${icon("info", "mt-0.5 size-3.5 shrink-0")}${esc(t("widgets.backyard.needsApproval"))}</p>`}
           <div class="flex justify-end gap-2 pt-1">
             <button type="button" data-cancel class="${btn("secondary")}">${esc(t("settings.cancel"))}</button>
-            <button type="submit" class="${btn("primary")}">${esc(t(post ? "widgets.save" : "widgets.backyard.request"))}</button>
+            <button type="submit" data-by-submit class="${btn("primary")}">${esc(t(post ? "widgets.save" : "widgets.backyard.request"))}</button>
           </div>
         </form>`;
       const pendingHtml = () => {
@@ -1311,7 +1319,7 @@ ${cat === "announcement" ? `
             (p) => `<li class="flex gap-3 rounded-xl border border-slate-200 p-2.5 dark:border-slate-800">
               ${(p.photos || []).length ? `<div class="w-28 shrink-0">${byPhotoBox(p)}</div>` : ""}
               <div class="min-w-0 flex-1">
-                <p class="text-[11px] font-bold tracking-wide uppercase ${p.category === "announcement" ? "text-violet-600 dark:text-violet-400" : "text-emerald-700 dark:text-emerald-400"}">${esc(byCatLabel(p.category))}</p>
+                <p class="text-[11px] font-bold tracking-wide uppercase ${p.category === "announcement" ? "text-violet-600 dark:text-violet-400" : "text-emerald-700 dark:text-emerald-400"}">${esc(byCatLabel(p.category))}${p.level === "warning" ? `<span class="ml-1.5 rounded-full bg-amber-100 px-1.5 py-px text-[10px] text-amber-800 normal-case dark:bg-amber-900/40 dark:text-amber-200">${esc(t("widgets.postImportant"))}</span>` : ""}</p>
                 <p class="text-sm leading-snug font-semibold break-words">${esc(byLabel(p))}</p>
                 ${p.message ? `<p class="line-clamp-3 text-xs whitespace-pre-line break-words text-slate-600 dark:text-slate-300">${esc(p.message)}</p>` : ""}
                 ${p.company_name ? `<p class="truncate text-xs text-slate-500">${esc(t("widgets.backyard.from", { company: p.company_name }))}</p>` : ""}
@@ -1359,7 +1367,13 @@ ${cat === "announcement" ? `
           if (keep) FIELDS.forEach((k) => nf[k] && keep[k] != null && (nf[k].value = keep[k]));
           if (!nf.starts_at.value) nf.starts_at.value = byLocal(Date.now());
           if (nf.company_id && !(keep && keep.company_id) && comps.length === 1) nf.company_id.value = comps[0].id;
-          if (nf.group_id && !(keep && keep.group_id) && bizList.length === 1) nf.group_id.value = bizList[0].id;
+          if (nf.group_id && !(keep && keep.group_id) && annTargets.length) nf.group_id.value = annTargets[0][0];
+        }
+        // Announcement 跟 Post a notice 一样：标题旁边有「重要」
+        if (dlg.head) {
+          dlg.head.innerHTML = nf && cat === "announcement" ? `<label class="flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200"><input type="checkbox" name="important" ${important ? "checked" : ""} class="size-3.5 accent-amber-500">${esc(t("widgets.postImportant"))}</label>` : "";
+          const imp = $("[name=important]", dlg.head);
+          if (imp) imp.onchange = () => (important = imp.checked);
         }
         bind();
         refreshIcons();
@@ -1410,6 +1424,14 @@ ${cat === "announcement" ? `
         const f = $("form", root2);
         if (!f) return;
         f.category.addEventListener("change", paint); // 换类别：表单跟着换（已填的保留）
+        // 按钮字：可以直接贴的 = Post，要批准的 = Request
+        const subLabel = () => {
+          if (post) return;
+          const direct = f.category.value === "announcement" && f.group_id && canDirect(f.group_id.value || null);
+          $("[data-by-submit]", f).textContent = t(direct ? "widgets.post" : "widgets.backyard.request");
+        };
+        if (f.group_id) f.group_id.addEventListener("change", subLabel);
+        subLabel();
         $("[data-clear-ends]", f).onclick = () => (f.ends_at.value = "");
         // 标题 / 物品名称：显示已打几个字 / 最多几个
         const cnt = $("[data-name-count]", root2);
@@ -1462,7 +1484,8 @@ ${cat === "announcement" ? `
             message = f.message.value.trim();
             if (!message) return err("widgets.backyard.needMessage");
             groupId = f.group_id.value || null;
-            if (!groupId || !bizList.some((g) => g.id === groupId)) return err("widgets.backyard.needBusiness");
+            if (!annTargets.some(([id]) => id === (groupId || ""))) return err("widgets.backyard.needBusiness");
+            if (!groupId && !canDirect(null)) return err("widgets.backyard.needBusiness");
           } else {
             item = f.item_name.value.trim();
             if (!item) return err("widgets.backyard.needItem");
@@ -1486,13 +1509,32 @@ ${cat === "announcement" ? `
           if (ends != null && (isNaN(ends) || ends <= Math.max(starts, endsChanged ? now : 0))) return err("widgets.postEndsPast");
           const startsIso = new Date(startChanged ? Math.max(starts, post ? starts : now - 6e4) : starts).toISOString();
           const endsIso = ends != null ? new Date(ends).toISOString() : null;
+          const level = ann && important ? "warning" : "info";
           const sub = $("button[type=submit]", f);
           sub.disabled = true;
+          // 有权的人：直接贴到 Notice Board（跟 Post a notice 一样）
+          if (ann && canDirect(groupId)) {
+            const fields = { message, level, group_id: groupId, ends_at: endsIso, created_by: profile.id };
+            if (starts > now + 60000) fields.starts_at = startsIso;
+            const { data: row, error } = await sb.from("gw_announcements").insert(fields).select("id, message, level, starts_at, ends_at, group_id, created_by").single();
+            sub.disabled = false;
+            if (error) return err("widgets.postFailed");
+            keep = null;
+            dlg.close();
+            row.author = profile.full_name;
+            if (!row.starts_at) row.starts_at = fields.starts_at || new Date().toISOString();
+            const sched = new Date(row.starts_at).getTime() > Date.now();
+            if (sched) data.scheduled = [...(data.scheduled || []), row].sort((x, y) => new Date(x.starts_at) - new Date(y.starts_at));
+            else if (!groupId || (opts && opts.memberOf && opts.memberOf.includes(groupId))) data.announcements = [row, ...(data.announcements || [])];
+            draw();
+            const fmtT = new Intl.DateTimeFormat(GW.LOCALE, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(row.starts_at));
+            return toast(sched ? t("widgets.postScheduledFor", { time: fmtT }) : t("widgets.posted"));
+          }
           if (post) {
-            const fields = { category: cat, item_name: item, message, group_id: groupId, company_id: comp ? comp.id : null, company_name: comp ? comp.name : null, contact_user_id: contactId, contact_name: contact, photos: pics, starts_at: startsIso, ends_at: endsIso };
+            const fields = { category: cat, level, item_name: item, message, group_id: groupId, company_id: comp ? comp.id : null, company_name: comp ? comp.name : null, contact_user_id: contactId, contact_name: contact, photos: pics, starts_at: startsIso, ends_at: endsIso };
             const { error } = await GW.sb.rpc("gw_backyard_edit", {
               p_id: post.id, p_category: cat, p_item_name: item, p_message: message, p_company_id: fields.company_id, p_company_name: fields.company_name,
-              p_contact_user_id: contactId, p_contact_name: contact, p_photos: pics, p_starts_at: startsIso, p_ends_at: endsIso, p_group_id: groupId,
+              p_contact_user_id: contactId, p_contact_name: contact, p_photos: pics, p_starts_at: startsIso, p_ends_at: endsIso, p_group_id: groupId, p_level: level,
             });
             sub.disabled = false;
             if (error) return err(/gw_backyard_edit|schema cache|function/i.test(error.message || "") ? "widgets.backyard.needsDb" : "widgets.backyard.failed");
@@ -1504,7 +1546,7 @@ ${cat === "announcement" ? `
           }
           const { data: row, error } = await GW.sb
             .from("gw_backyard_posts")
-            .insert({ user_id: profile.id, poster_name: profile.full_name || null, category: cat, item_name: item, message, group_id: groupId, company_id: comp ? comp.id : null, company_name: comp ? comp.name : null, contact_name: contact, contact_user_id: contactId, photos: pics, status: "pending", starts_at: startsIso, ends_at: endsIso })
+            .insert({ user_id: profile.id, poster_name: profile.full_name || null, category: cat, level, item_name: item, message, group_id: groupId, company_id: comp ? comp.id : null, company_name: comp ? comp.name : null, contact_name: contact, contact_user_id: contactId, photos: pics, status: "pending", starts_at: startsIso, ends_at: endsIso })
             .select(BY_COLS)
             .single();
           sub.disabled = false;
@@ -1512,10 +1554,12 @@ ${cat === "announcement" ? `
           backyard = [row, ...backyard];
           photos = [];
           keep = null;
-          toast(t("widgets.backyard.sent"));
-          tab = "pending";
-          paint();
+          dlg.close();
           draw();
+          // 要等批准：跳一个小窗告诉他，按 OK 就好
+          const ok = modal(t("widgets.backyard.sentTitle"), `<div class="space-y-4"><p class="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">${icon("circle-check", "mt-0.5 size-5 shrink-0 text-emerald-500")}<span>${esc(t("widgets.backyard.needsApproval"))}</span></p><div class="flex justify-end"><button type="button" data-ok class="${btn("primary")}">${esc(t("widgets.backyard.ok"))}</button></div></div>`);
+          refreshIcons();
+          $("[data-ok]", ok.el).onclick = ok.close;
         });
       };
       paint();

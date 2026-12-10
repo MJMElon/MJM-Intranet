@@ -617,6 +617,11 @@ window.GW_LANG["zh-CN"] = {
     "you": "你",
     "noReactions": "还没有人按。",
     "backyard": {
+      "business": "贴给哪个 Business",
+      "chooseBusiness": "选择 Business…",
+      "noBusiness": "你还不在任何 Business 里，不能申请公告。",
+      "needBusiness": "请选择要贴给哪个 Business。",
+      "toBusiness": "贴给：{name}",
       "dialogTitle": "申请贴文",
       "title": "标题",
       "titlePlaceholder": "例如：12 月 20 日公司晚宴",

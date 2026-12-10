@@ -617,6 +617,11 @@ window.GW_LANG["en"] = {
     "you": "you",
     "noReactions": "No reactions yet.",
     "backyard": {
+      "business": "Which business to post to",
+      "chooseBusiness": "Choose a business…",
+      "noBusiness": "You are not in any business yet, so you cannot post an announcement.",
+      "needBusiness": "Please choose which business to post to.",
+      "toBusiness": "To: {name}",
       "dialogTitle": "Request a post",
       "title": "Title",
       "titlePlaceholder": "e.g. Company dinner on 20 Dec",

@@ -54,7 +54,7 @@
   // Nothing is kept: each time the page opens there is only snow (a snowman is only there when you make one)
   try { localStorage.removeItem(KEY); localStorage.removeItem("gw_winter_snowmen"); localStorage.removeItem("gw_winter_on"); } catch (e) { /* ignore */ }
   const save = () => {};
-  const xOf = (t) => t.fx * W;
+  const xOf = (t) => (Number.isFinite(t.fx) ? t.fx : 0.5) * W;
   const baseOf = (t) => (t.air ? t.air.y + t.radii[0] : groundY(xOf(t)) + t.radii[0] * 0.25);
   // centres of the balls, bottom first
   function balls(t) {
@@ -177,9 +177,10 @@
   }
   addEventListener("pointermove", (e) => {
     if (drag) {
+      if (!drag.moved && Math.abs(e.clientX - downAt.x) + Math.abs(e.clientY - downAt.y) <= 6) return; // still a tap
+      drag.moved = true;
       drag.t.fx = Math.max(0.01, Math.min(0.99, (e.clientX - drag.ox) / W));
-      drag.t.air = { y: e.clientY - drag.oy - drag.t.radii[0], vy: 0 };
-      if (Math.abs(e.clientX - downAt.x) + Math.abs(e.clientY - downAt.y) > 6) drag.moved = true;
+      drag.t.air = { y: e.clientY - drag.oy, vy: 0 }; // the bottom ball's centre follows the pointer
       return;
     }
     if (e.pointerType === "mouse" && e.buttons) return;
@@ -200,34 +201,41 @@
     e.preventDefault(); e.stopPropagation();
     blockClick = true;
     downAt = { x: e.clientX, y: e.clientY };
-    if (t.radii.length === 1) {
-      const b = balls(t)[0];
-      drag = { t, ox: e.clientX - xOf(t), oy: e.clientY - b.y, moved: false };
-      rolling = null;
-    } else drag = { t, still: true, moved: false };
+    // pressed: picked up (snowball, stack or snowman) and moved with the pointer
+    const b = balls(t)[0];
+    drag = { t, ox: e.clientX - xOf(t), oy: e.clientY - b.y, moved: false };
+    rolling = null;
   }, true);
   addEventListener("pointerup", (e) => {
     if (!drag) return;
     const d = drag; drag = null;
     e.preventDefault(); e.stopPropagation();
-    if (d.still) { // a tap on a stack / snowman: it vanishes
-      if (!d.moved) { const bs = balls(d.t); puff(bs[bs.length - 1].x, bs[Math.floor(bs.length / 2)].y, 40); d.t.gone = 0.001; }
+    if (!d.moved) {
+      // two quick taps on a stack / snowman: it vanishes
+      const now = performance.now();
+      if (d.t.radii.length > 1 && lastTap && lastTap.t === d.t && now - lastTap.at < 450) {
+        const bs = balls(d.t); puff(bs[bs.length - 1].x, bs[Math.floor(bs.length / 2)].y, 40); d.t.gone = 0.001; lastTap = null;
+      } else lastTap = { t: d.t, at: now };
       return;
     }
-    if (!d.moved) { d.t.air = null; return; }
+    if (d.t.radii.length > 1) { d.t.air.vy = 0; return; } // a stack / snowman put down somewhere else
     // dropped on another snowball / stack: stacked (three = a snowman)
     const t = d.t, x = xOf(t);
     const target = things.find((o) => o !== t && !o.gone && !o.man && o.radii.length < 3 && Math.abs(xOf(o) - x) < o.radii[0] + t.radii[0] * 0.8);
     if (target) { t.air = null; stackOnto(t, target); return; }
     t.air.vy = 0; // let go: it drops back on the snow
   }, true);
-  let blockClick = false;
+  let blockClick = false, lastTap = null;
   addEventListener("click", (e) => { if (blockClick) { blockClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener("pointerleave", () => { lastX = null; rolling = null; pushed = 0; });
 
   // ---- loop
   let last = 0, saveSoon = 0;
   function frame(now) {
+    try { draw(now); } catch (e) { console.warn("[winter]", e); things = things.filter((t) => Number.isFinite(t.fx) && t.radii.every(Number.isFinite)); bits.length = 0; }
+    requestAnimationFrame(frame);
+  }
+  function draw(now) {
     const dt = Math.min(50, now - (last || now)) / 16.67;
     last = now;
     ctx.clearRect(0, 0, W, H);
@@ -266,11 +274,16 @@
       ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
-    requestAnimationFrame(frame);
   }
 
+  // A small note at the bottom left: when the snow stops (never takes a tap)
+  const note = document.createElement("div");
+  note.style.cssText = "position:fixed;left:12px;bottom:52px;z-index:46;pointer-events:none;color:#fff;font:600 11px/1.35 system-ui,sans-serif;text-shadow:0 1px 3px rgba(0,0,0,.6);opacity:.85";
+  const endDay = new Date(END.getTime() - 1).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuching" });
+  note.innerHTML = "\ud83c\udf28\ufe0f Weather forecast<br><span style=\"font-weight:500\">Snow ends on " + endDay + "</span>";
+
   function mount() {
-    document.body.append(cv);
+    document.body.append(cv, note);
     resize();
     addEventListener("resize", resize);
     addEventListener("pagehide", save);

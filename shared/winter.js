@@ -78,13 +78,6 @@
     const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.15, x, y, r);
     g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#c9dcef");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    if (angle != null) { // a few specks that turn as it rolls
-      ctx.fillStyle = "rgba(148,163,184,.45)";
-      for (let k = 0; k < 4; k++) {
-        const a = angle + k * 1.57, d = r * 0.55;
-        ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, Math.max(1, r * 0.07), 0, Math.PI * 2); ctx.fill();
-      }
-    }
   }
   function drawThing(t) {
     const bs = balls(t);
@@ -130,6 +123,17 @@
   // ---- the mouse / finger (listened to on the page; the canvas never takes taps)
   let lastX = null, rolling = null, drag = null, downAt = null;
   const inSnow = (x, y) => y >= groundY(x) - 34 && y <= H;
+  // Put snowball t on o (o keeps its place; the biggest ball goes at the bottom). Three = a snowman.
+  function stackOnto(t, o) {
+    o.radii = [...o.radii, ...t.radii].sort((a, b) => b - a).slice(0, 3);
+    for (let i = 1; i < o.radii.length; i++) o.radii[i] = Math.min(o.radii[i], o.radii[i - 1] * 0.8); // each ball smaller than the one under it
+    things = things.filter((x) => x !== t);
+    const top = balls(o).pop();
+    puff(top.x, top.y, 14);
+    if (o.radii.length === 3 && !o.man) { o.man = true; o.scarf = SCARVES[Math.floor(Math.random() * SCARVES.length)]; o.hat = Math.random() < 0.6; puff(top.x, top.y - top.r, 24); }
+    save();
+  }
+  let calmUntil = 0; // just after a stack: no new snowball right away
   function roll(x, y) {
     const dx = lastX == null ? 0 : x - lastX;
     lastX = x;
@@ -139,8 +143,8 @@
     if (!rolling || rolling.gone || rolling.radii.length !== 1 || Math.abs(xOf(rolling) - x) > rolling.radii[0] + 24) {
       rolling = things.find((t) => t.radii.length === 1 && !t.air && !t.gone && Math.abs(xOf(t) - x) < t.radii[0] + 14) || null;
       if (!rolling) {
-        if (groundAt(x) < 6 || things.length >= MAX_THINGS) return;
-        if (things.some((t) => Math.abs(xOf(t) - x) < t.radii[0] + 12)) return; // not on top of another one
+        if (groundAt(x) < 6 || things.length >= MAX_THINGS || performance.now() < calmUntil) return;
+        if (things.some((t) => Math.abs(xOf(t) - x) < t.radii[0] + 40)) return; // near another one: that one gets pushed, no new one
         rolling = { fx: x / W, radii: [5], angle: 0, man: false, air: null };
         things.push(rolling);
       }
@@ -158,6 +162,14 @@
       const grow = Math.min(moved * 0.08, snow * 0.03);
       rolling.radii[0] = Math.min(MAX_R, r + grow);
       addSnow(nx, -grow * 1.4, 1);
+    }
+    // rolled into another snowball (or a stack of two): it goes on top of it
+    const rr = rolling.radii[0];
+    const other = things.find((o) => o !== rolling && !o.gone && !o.air && Math.abs(xOf(o) - nx) < (o.radii[0] + rr) * 0.75);
+    if (other) {
+      if (!other.man && other.radii.length < 3 && rr >= 12) { stackOnto(rolling, other); calmUntil = performance.now() + 900; }
+      else if (!(Math.abs(xOf(other) - prev) < (other.radii[0] + rr) * 0.75)) rolling.fx = (xOf(other) - Math.sign(xOf(other) - nx || 1) * (other.radii[0] + rr) * 0.8) / W; // a snowman: it stops against it
+      if (!things.includes(rolling)) rolling = null;
     }
   }
   addEventListener("pointermove", (e) => {
@@ -196,15 +208,7 @@
     // dropped on another snowball / stack: stacked (three = a snowman)
     const t = d.t, x = xOf(t);
     const target = things.find((o) => o !== t && !o.gone && !o.man && o.radii.length < 3 && Math.abs(xOf(o) - x) < o.radii[0] + t.radii[0] * 0.8);
-    if (target) {
-      target.radii = [...target.radii, t.radii[0]].sort((a, b) => b - a);
-      things = things.filter((o) => o !== t);
-      const top = balls(target).pop();
-      puff(top.x, top.y, 14);
-      if (target.radii.length === 3) { target.man = true; target.scarf = SCARVES[Math.floor(Math.random() * SCARVES.length)]; target.hat = Math.random() < 0.6; puff(top.x, top.y - top.r, 24); }
-      save();
-      return;
-    }
+    if (target) { t.air = null; stackOnto(t, target); return; }
     t.air.vy = 0; // let go: it drops back on the snow
   }, true);
   let blockClick = false;

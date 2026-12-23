@@ -51,8 +51,9 @@
   const SCARVES = ["#DC2626", "#2563EB", "#16A34A", "#9333EA", "#EA580C", "#DB2777"];
   const MAX_R = 34, MAX_THINGS = 14;
   let things = [];
-  try { things = (JSON.parse(localStorage.getItem(KEY)) || []).slice(0, MAX_THINGS).map((t) => ({ ...t, angle: 0, air: null })); } catch (e) { things = []; }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(things.map(({ fx, radii, man, scarf, hat }) => ({ fx, radii, man, scarf, hat })))); } catch (e) { /* full */ } };
+  // Nothing is kept: each time the page opens there is only snow (a snowman is only there when you make one)
+  try { localStorage.removeItem(KEY); localStorage.removeItem("gw_winter_snowmen"); localStorage.removeItem("gw_winter_on"); } catch (e) { /* ignore */ }
+  const save = () => {};
   const xOf = (t) => t.fx * W;
   const baseOf = (t) => (t.air ? t.air.y + t.radii[0] : groundY(xOf(t)) + t.radii[0] * 0.25);
   // centres of the balls, bottom first
@@ -134,16 +135,18 @@
     save();
   }
   let calmUntil = 0; // just after a stack: no new snowball right away
+  let pushed = 0; // how far the pointer has moved along the snow without leaving it
   function roll(x, y) {
     const dx = lastX == null ? 0 : x - lastX;
     lastX = x;
-    if (!inSnow(x, y) || !dx) { if (!inSnow(x, y)) rolling = null; return; }
+    if (!inSnow(x, y) || !dx) { if (!inSnow(x, y)) { rolling = null; pushed = 0; } return; }
+    pushed += Math.abs(dx);
     if (Math.abs(dx) > 80) return; // a jump (a tap somewhere else), not a push
     // the snowball the pointer is pushing (a single ball on the ground near it)
     if (!rolling || rolling.gone || rolling.radii.length !== 1 || Math.abs(xOf(rolling) - x) > rolling.radii[0] + 24) {
       rolling = things.find((t) => t.radii.length === 1 && !t.air && !t.gone && Math.abs(xOf(t) - x) < t.radii[0] + 14) || null;
       if (!rolling) {
-        if (groundAt(x) < 6 || things.length >= MAX_THINGS || performance.now() < calmUntil) return;
+        if (pushed < 70 || groundAt(x) < 6 || things.length >= MAX_THINGS || performance.now() < calmUntil) return;
         if (things.some((t) => Math.abs(xOf(t) - x) < t.radii[0] + 40)) return; // near another one: that one gets pushed, no new one
         rolling = { fx: x / W, radii: [5], angle: 0, man: false, air: null };
         things.push(rolling);
@@ -167,7 +170,7 @@
     const rr = rolling.radii[0];
     const other = things.find((o) => o !== rolling && !o.gone && !o.air && Math.abs(xOf(o) - nx) < (o.radii[0] + rr) * 0.75);
     if (other) {
-      if (!other.man && other.radii.length < 3 && rr >= 12) { stackOnto(rolling, other); calmUntil = performance.now() + 900; }
+      if (!other.man && other.radii.length < 3 && rr >= 12) { stackOnto(rolling, other); calmUntil = performance.now() + 900; pushed = 0; }
       else if (!(Math.abs(xOf(other) - prev) < (other.radii[0] + rr) * 0.75)) rolling.fx = (xOf(other) - Math.sign(xOf(other) - nx || 1) * (other.radii[0] + rr) * 0.8) / W; // a snowman: it stops against it
       if (!things.includes(rolling)) rolling = null;
     }
@@ -181,8 +184,15 @@
     }
     if (e.pointerType === "mouse" && e.buttons) return;
     roll(e.clientX, e.clientY);
-    document.documentElement.style.cursor = hit(e.clientX, e.clientY) ? "grab" : "";
+    const c = hit(e.clientX, e.clientY) ? "grab" : "";
+    if (c !== cursorNow) { cursorNow = c; document.documentElement.style.cursor = c; }
   }, { passive: true });
+  let cursorNow = "";
+  // A press on a snowball / snowman: the page under it (its drag-to-move, long press) does not get it either
+  const ours = (e) => { const p = e.touches ? e.touches[0] : e; if (p && hit(p.clientX, p.clientY)) { e.stopPropagation(); if (e.cancelable && e.type !== "touchstart") e.preventDefault(); } };
+  ["mousedown", "touchstart", "contextmenu"].forEach((ev) => addEventListener(ev, ours, { capture: true, passive: false }));
+  // The press was taken away (scrolling, a system gesture): let go of the snowball
+  addEventListener("pointercancel", () => { if (drag && drag.t.air) drag.t.air.vy = 0; drag = null; }, true);
   addEventListener("pointerdown", (e) => {
     const t = hit(e.clientX, e.clientY);
     if (!t) return;
@@ -213,7 +223,7 @@
   }, true);
   let blockClick = false;
   addEventListener("click", (e) => { if (blockClick) { blockClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
-  addEventListener("pointerleave", () => { lastX = null; rolling = null; });
+  addEventListener("pointerleave", () => { lastX = null; rolling = null; pushed = 0; });
 
   // ---- loop
   let last = 0, saveSoon = 0;
@@ -248,7 +258,6 @@
       drawThing(t);
     }
     if (things.some((t) => t.gone >= 1)) { things = things.filter((t) => !(t.gone >= 1)); saveSoon = 1; }
-    if (rolling) saveSoon = 1;
     for (let i = bits.length - 1; i >= 0; i--) {
       const s = bits[i];
       s.vy += 0.18 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= 0.02 * dt;

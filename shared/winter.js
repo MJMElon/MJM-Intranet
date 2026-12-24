@@ -3,7 +3,7 @@
    - Move the mouse (or a finger) left and right along that snow: a snowball rolls up and grows.
    - Drag a snowball onto another to stack them; three stacked become a snowman.
    - Snowmen (and snowballs) stay at the bottom on this device; tap a snowman to make it vanish.
-   - Very rarely (0.1%, 1 in 1000) a finished snowman becomes a Snow Monster instead.
+   - Rarely (2%, 1 in 50) a finished snowman becomes a Snow Monster instead.
      Add ?snowmonster=1 to the address to always get one (for testing).
    The page under it works as usual: only a tap on a snowball or a snowman is taken here.
    Turns itself off after END. */
@@ -52,8 +52,8 @@
   // ---- snowballs, stacks and snowmen: { fx, radii (biggest first), angle, man, scarf, hat, air }
   const SCARVES = ["#DC2626", "#2563EB", "#16A34A", "#9333EA", "#EA580C", "#DB2777"];
   const MAX_R = 34, MAX_THINGS = 14;
-  // Chance that a finished snowman turns into a Snow Monster: 0.1% (1 in 1000)
-  const MONSTER_CHANCE = /[?&]snowmonster=1\b/.test(location.search) ? 1 : 0.001;
+  // Chance that a finished snowman turns into a Snow Monster: 2% (1 in 50)
+  const MONSTER_CHANCE = /[?&]snowmonster=1\b/.test(location.search) ? 1 : 0.02;
   let things = [];
   // Nothing is kept: each time the page opens there is only snow (a snowman is only there when you make one)
   try { localStorage.removeItem(KEY); localStorage.removeItem("gw_winter_snowmen"); localStorage.removeItem("gw_winter_on"); } catch (e) { /* ignore */ }
@@ -117,7 +117,7 @@
     ctx.restore();
   }
 
-  // ---- the Snow Monster (0.1%): one big boxy block of shaggy icy fur, ice horns, glowing eyes, fangs and claws
+  // ---- the Snow Monster (2%): one big boxy block of shaggy icy fur, ice horns, glowing eyes, fangs and claws
   function furBox(L, T, R, B, seed) {
     // a squarish block with a shaggy, spiky edge all round
     const pts = [], step = Math.max(6, (R - L) / 9);
@@ -212,7 +212,7 @@
     n.setAttribute("role", "status");
     n.title = "Close";
     n.style.cssText = "position:fixed;left:50%;top:68px;transform:translate(-50%,-10px);z-index:47;cursor:pointer;padding:8px 34px 8px 14px;border-radius:12px;background:rgba(12,74,110,.9);color:#e0f2fe;font:700 13px/1.4 system-ui,sans-serif;text-align:center;white-space:nowrap;box-shadow:0 6px 24px rgba(14,165,233,.4);opacity:0;transition:opacity .35s,transform .35s;max-width:calc(100vw - 24px)";
-    n.innerHTML = "\u2744\ufe0f \u96ea\u602a\u51fa\u73b0\u4e86\uff01 Snow Monster!<br><span style=\"font-weight:500;font-size:11px\">Only 0.1% of snowmen become one</span>" +
+    n.innerHTML = "\u2744\ufe0f \u96ea\u602a\u51fa\u73b0\u4e86\uff01 Snow Monster!<br><span style=\"font-weight:500;font-size:11px\">Only 2% of snowmen become one</span>" +
       "<span aria-hidden=\"true\" style=\"position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:15px;opacity:.8\">\u2715</span>";
     let done = false;
     const close = () => { if (done) return; done = true; n.style.opacity = "0"; n.style.transform = "translate(-50%,-10px)"; setTimeout(() => n.remove(), 400); };
@@ -244,7 +244,7 @@
     puff(top.x, top.y, 14);
     if (o.radii.length === 3 && !o.man) {
       o.man = true; o.scarf = SCARVES[Math.floor(Math.random() * SCARVES.length)]; o.hat = Math.random() < 0.6; puff(top.x, top.y - top.r, 24);
-      if (Math.random() < MONSTER_CHANCE) { o.monster = true; puff(top.x, top.y - top.r, 60); monsterNote(); } // 0.1%: a Snow Monster
+      if (Math.random() < MONSTER_CHANCE) { o.monster = true; puff(top.x, top.y - top.r, 60); monsterNote(); } // 2%: a Snow Monster
     }
     save();
   }

@@ -3,6 +3,8 @@
    - Move the mouse (or a finger) left and right along that snow: a snowball rolls up and grows.
    - Drag a snowball onto another to stack them; three stacked become a snowman.
    - Snowmen (and snowballs) stay at the bottom on this device; tap a snowman to make it vanish.
+   - Very rarely (0.1%, 1 in 1000) a finished snowman becomes a Snow Monster instead.
+     Add ?snowmonster=1 to the address to always get one (for testing).
    The page under it works as usual: only a tap on a snowball or a snowman is taken here.
    Turns itself off after END. */
 (function () {
@@ -50,6 +52,8 @@
   // ---- snowballs, stacks and snowmen: { fx, radii (biggest first), angle, man, scarf, hat, air }
   const SCARVES = ["#DC2626", "#2563EB", "#16A34A", "#9333EA", "#EA580C", "#DB2777"];
   const MAX_R = 34, MAX_THINGS = 14;
+  // Chance that a finished snowman turns into a Snow Monster: 0.1% (1 in 1000)
+  const MONSTER_CHANCE = /[?&]snowmonster=1\b/.test(location.search) ? 1 : 0.001;
   let things = [];
   // Nothing is kept: each time the page opens there is only snow (a snowman is only there when you make one)
   try { localStorage.removeItem(KEY); localStorage.removeItem("gw_winter_snowmen"); localStorage.removeItem("gw_winter_on"); } catch (e) { /* ignore */ }
@@ -75,15 +79,16 @@
   }
 
   // ---- drawing
-  function snowBall(x, y, r, angle) {
+  function snowBall(x, y, r, angle, icy) {
     const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.15, x, y, r);
-    g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#c9dcef");
+    g.addColorStop(0, icy ? "#f0fbff" : "#ffffff"); g.addColorStop(1, icy ? "#8fbfe6" : "#c9dcef");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   function drawThing(t) {
     const bs = balls(t);
     ctx.save();
     if (t.gone) ctx.globalAlpha = Math.max(0, 1 - t.gone);
+    if (t.monster && bs.length >= 3) { drawMonster(bs, t); ctx.restore(); return; }
     bs.forEach((b) => snowBall(b.x, b.y, b.r, t.radii.length === 1 ? t.angle : null));
     if (t.man && bs.length >= 3) {
       const mid = bs[1], top = bs[2], s = top.r / 16;
@@ -112,6 +117,112 @@
     ctx.restore();
   }
 
+  // ---- the Snow Monster (0.1%): one big boxy block of shaggy icy fur, ice horns, glowing eyes, fangs and claws
+  function furBox(L, T, R, B, seed) {
+    // a squarish block with a shaggy, spiky edge all round
+    const pts = [], step = Math.max(6, (R - L) / 9);
+    const side = (x1, y1, x2, y2, nx, ny) => {
+      const n = Math.max(2, Math.round(Math.hypot(x2 - x1, y2 - y1) / step));
+      for (let i = 0; i < n; i++) {
+        const k = i / n, x = x1 + (x2 - x1) * k, y = y1 + (y2 - y1) * k;
+        pts.push([x, y]);
+        const o = step * (0.45 + 0.2 * Math.sin(seed + pts.length * 1.9)), h = 0.5 / n;
+        pts.push([x1 + (x2 - x1) * (k + h) + nx * o, y1 + (y2 - y1) * (k + h) + ny * o]);
+      }
+    };
+    side(L, T, R, T, 0, -1); side(R, T, R, B, 1, 0); side(R, B, L, B, 0, 1); side(L, B, L, T, -1, 0);
+    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    const g = ctx.createLinearGradient(L, T, R, B);
+    g.addColorStop(0, "#f0fbff"); g.addColorStop(1, "#86b6df");
+    ctx.fillStyle = g; ctx.fill();
+  }
+  function drawMonster(bs, t) {
+    const [bot, mid, top] = bs;
+    const T = top.y - top.r * 0.5, B = bot.y + bot.r;    // top and bottom of the block
+    const h = B - T, cx = bot.x, hw = h * 0.4;           // squarish: width a little less than the height
+    const L = cx - hw, R = cx + hw;
+    const s = hw / 30;
+    const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 300);
+    // cold glow around it
+    const aura = ctx.createRadialGradient(cx, T + h * 0.5, hw * 0.4, cx, T + h * 0.5, h * 1.1);
+    aura.addColorStop(0, "rgba(125,211,252," + (0.25 * pulse) + ")"); aura.addColorStop(1, "rgba(125,211,252,0)");
+    ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(cx, T + h * 0.5, h * 1.1, 0, Math.PI * 2); ctx.fill();
+    // arms raised from the sides, with claws (behind the block)
+    const ay = T + h * 0.55;
+    ctx.strokeStyle = "#7fb0da"; ctx.lineCap = "round"; ctx.lineWidth = Math.max(4, 7 * s);
+    ctx.beginPath(); ctx.moveTo(L + 4 * s, ay); ctx.lineTo(L - 22 * s, ay - 20 * s); ctx.moveTo(R - 4 * s, ay); ctx.lineTo(R + 22 * s, ay - 20 * s); ctx.stroke();
+    ctx.fillStyle = "#e0f2fe";
+    [-1, 1].forEach((d) => {
+      const hx = cx + d * (hw + 22 * s), hy = ay - 20 * s;
+      for (let c = -1; c <= 1; c++) {
+        const a = -Math.PI / 2 + d * 0.5 + c * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(hx + Math.cos(a + 1.4) * 2.5 * s, hy + Math.sin(a + 1.4) * 2.5 * s);
+        ctx.lineTo(hx + Math.cos(a) * 9 * s, hy + Math.sin(a) * 9 * s);
+        ctx.lineTo(hx + Math.cos(a - 1.4) * 2.5 * s, hy + Math.sin(a - 1.4) * 2.5 * s);
+        ctx.closePath(); ctx.fill();
+      }
+    });
+    // the boxy shaggy body
+    furBox(L, T, R, B, 1.3);
+    // ice horns on the top corners
+    ctx.fillStyle = "#bae6fd"; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = Math.max(1, 1.2 * s);
+    [-1, 1].forEach((d) => {
+      const bx = cx + d * hw * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(bx - d * 5 * s, T + 2 * s);
+      ctx.quadraticCurveTo(bx + d * 12 * s, T - 6 * s, bx + d * 10 * s, T - 24 * s);
+      ctx.quadraticCurveTo(bx + d * 4 * s, T - 10 * s, bx - d * 1 * s, T + 4 * s);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+    // angry brows and big glowing eyes
+    const ey = T + h * 0.22, ex = hw * 0.4, er = 9 * s;
+    [-1, 1].forEach((d) => {
+      const x = cx + d * ex;
+      const eg = ctx.createRadialGradient(x, ey, 0, x, ey, er * 2);
+      eg.addColorStop(0, "rgba(56,189,248," + (0.8 * pulse) + ")"); eg.addColorStop(1, "rgba(56,189,248,0)");
+      ctx.fillStyle = eg; ctx.beginPath(); ctx.arc(x, ey, er * 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(x, ey, er, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#0ea5e9"; ctx.beginPath(); ctx.arc(x, ey, er * 0.55, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#0c2a44"; ctx.beginPath(); ctx.arc(x, ey, er * 0.25, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.strokeStyle = "#1e3a5f"; ctx.lineWidth = Math.max(1.5, 3 * s); ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - ex - er * 1.1, ey - er * 1.5); ctx.lineTo(cx - ex + er * 1.0, ey - er * 0.9);
+    ctx.moveTo(cx + ex + er * 1.1, ey - er * 1.5); ctx.lineTo(cx + ex - er * 1.0, ey - er * 0.9);
+    ctx.stroke();
+    // wide grin with fangs
+    const mw = hw * 0.62, my = T + h * 0.42;
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath(); ctx.moveTo(cx - mw, my); ctx.quadraticCurveTo(cx, my + h * 0.16, cx + mw, my); ctx.quadraticCurveTo(cx, my + h * 0.05, cx - mw, my); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    [-0.7, -0.25, 0.25, 0.7].forEach((k, i) => {
+      const fx = cx + k * mw, big = i === 0 || i === 3 ? 1 : 0.6;
+      ctx.beginPath(); ctx.moveTo(fx - 3 * s, my + h * 0.02); ctx.lineTo(fx, my + h * 0.1 * big); ctx.lineTo(fx + 3 * s, my + h * 0.02); ctx.closePath(); ctx.fill();
+    });
+    // icy crystal on the belly
+    const by = T + h * 0.72;
+    ctx.fillStyle = "rgba(56,189,248,.85)";
+    ctx.beginPath(); ctx.moveTo(cx, by - 9 * s); ctx.lineTo(cx + 6 * s, by); ctx.lineTo(cx, by + 9 * s); ctx.lineTo(cx - 6 * s, by); ctx.closePath(); ctx.fill();
+  }
+  // A short message when the Snow Monster appears: small, at the top; goes by itself after 5 s,
+  // or at once when tapped (✕). It only takes a tap on the card itself, never on the page around it.
+  function monsterNote() {
+    const n = document.createElement("div");
+    n.setAttribute("role", "status");
+    n.title = "Close";
+    n.style.cssText = "position:fixed;left:50%;top:68px;transform:translate(-50%,-10px);z-index:47;cursor:pointer;padding:8px 34px 8px 14px;border-radius:12px;background:rgba(12,74,110,.9);color:#e0f2fe;font:700 13px/1.4 system-ui,sans-serif;text-align:center;white-space:nowrap;box-shadow:0 6px 24px rgba(14,165,233,.4);opacity:0;transition:opacity .35s,transform .35s;max-width:calc(100vw - 24px)";
+    n.innerHTML = "\u2744\ufe0f \u96ea\u602a\u51fa\u73b0\u4e86\uff01 Snow Monster!<br><span style=\"font-weight:500;font-size:11px\">Only 0.1% of snowmen become one</span>" +
+      "<span aria-hidden=\"true\" style=\"position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:15px;opacity:.8\">\u2715</span>";
+    let done = false;
+    const close = () => { if (done) return; done = true; n.style.opacity = "0"; n.style.transform = "translate(-50%,-10px)"; setTimeout(() => n.remove(), 400); };
+    n.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); close(); });
+    n.addEventListener("click", (e) => e.stopPropagation());
+    document.body.append(n);
+    requestAnimationFrame(() => { n.style.opacity = "1"; n.style.transform = "translate(-50%,0)"; });
+    setTimeout(close, 5000);
+  }
+
   // ---- puffs of snow
   const bits = [];
   function puff(x, y, n) {
@@ -131,7 +242,10 @@
     things = things.filter((x) => x !== t);
     const top = balls(o).pop();
     puff(top.x, top.y, 14);
-    if (o.radii.length === 3 && !o.man) { o.man = true; o.scarf = SCARVES[Math.floor(Math.random() * SCARVES.length)]; o.hat = Math.random() < 0.6; puff(top.x, top.y - top.r, 24); }
+    if (o.radii.length === 3 && !o.man) {
+      o.man = true; o.scarf = SCARVES[Math.floor(Math.random() * SCARVES.length)]; o.hat = Math.random() < 0.6; puff(top.x, top.y - top.r, 24);
+      if (Math.random() < MONSTER_CHANCE) { o.monster = true; puff(top.x, top.y - top.r, 60); monsterNote(); } // 0.1%: a Snow Monster
+    }
     save();
   }
   let calmUntil = 0; // just after a stack: no new snowball right away
